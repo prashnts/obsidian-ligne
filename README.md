@@ -31,26 +31,33 @@ A closed line is a zone, under the lines it crosses.
 ## Ink: drawing by hand
 
 The pen button (bottom right; command *Draw by hand*) opens a layer for a pencil and fingers over the
-drawing. It has a renderer of its own and keeps Excalidraw folded to one pixel meanwhile, so a stroke
-costs the same however full the page is. Everything it makes is plain Excalidraw (`freedraw`, `line`,
-`arrow`, `image` ...): files open anywhere, without this plugin. `src/ink/` holds it.
+drawing; on the page it opens by itself on a touch screen, and a pen put on Excalidraw's canvas opens it
+too, unless it was closed on purpose. It has a renderer of its own and keeps Excalidraw folded to one pixel
+meanwhile, so a stroke costs the same however full the page is. Everything it makes is plain Excalidraw
+(`freedraw`, `line`, `arrow`, `image` ...): files open anywhere, without this plugin. `src/ink/` holds it.
 
-- Pen draws; one finger pans, two zoom, also while the pen draws. A resting hand does nothing, and what
-  it moved before the pen landed is taken back. Two fingers tapped: undo; three: redo (can be off).
-- Pen rested at the end of a stroke: a straight line, polygon or ellipse. A finger rested on something
-  takes it up, with any tool.
-- Pen, nib, marker and fill (both go under the ink), highlighter, rubber (cuts, or whole strokes),
-  lasso, shapes, text. A second tap on a tool: its weights (hold one to replace it), opacity, colours,
-  the dropper. Drag the bar's grip to put it on another edge.
-- Paper: colour; squares, dots, graph, lines or isometric; snapping; a ruler (a finger in its middle
-  moves it, near an end turns it; the pen follows its edge).
-- Pictures (button, paste, drop): crop, mirror, grey, light and dark, a plain background taken out
-  (touch what else should go).
-- Keys: `p` `n` `m` `h` `f` `e` `s` `a` `t` tools, `[` `]` weight, space or the middle button pans, Ctrl + wheel zooms.
+- Pen draws; one finger pans, two zoom and turn the paper, also while the pen draws. The chip at the top
+  right tells the zoom and the angle; a tap: upright, then 100 %. (Turning can be off.) A resting hand does
+  nothing, and what it moved before the pen landed is taken back. Two fingers tapped: undo; three: redo (can
+  be off).
+- The pen and the shapes keep their width on the screen at any zoom (can be off, per tool); the other tools
+  draw in the paper's units.
+- Pen rested at the end of a stroke: a straight line, polygon or ellipse. A finger rested on something takes
+  it up, with any tool.
+- Pen, nib, marker and fill (both go under the ink), highlighter, rubber (cuts, or whole strokes), lasso,
+  shapes, text. A second tap on a tool: its weights (hold one to replace it), opacity, colours, the dropper.
+  Drag the bar's grip to put it on another edge.
+- Paper: colour; squares, dots, graph, lines or isometric; snapping; a ruler (a finger in its middle moves
+  it, near an end turns it; the pen follows its edge).
+- Pictures (button, paste, drop): crop, mirror, grey, light and dark, a plain background taken out (touch
+  what else should go).
+- Keys: `p` `n` `m` `h` `f` `e` `s` `a` `t` tools, `[` `]` weight, space or the middle button pans, Ctrl +
+  wheel zooms.
 
-Checks: `tools/ink.py` (made-up pen, palm and fingers, in the page or in Obsidian), `tools/ink-app.py`
-(Obsidian's mobile layout). Icons: Material Design Icons (Apache 2.0). The nib's outline follows
-perfect-freehand (MIT, Steve Ruiz), so that it looks the same as in Excalidraw.
+Checks: `tools/ink.py` (made-up pen, palm and fingers, in the page or in Obsidian), `tools/ink-view.py`
+(zoom, turning, widths), `tools/ink-app.py` (Obsidian's mobile layout). Icons: Material Design Icons (Apache
+2.0). The nib's outline follows perfect-freehand (MIT, Steve Ruiz), so that it looks the same as in
+Excalidraw.
 
 ## Modes and keys of ligne
 
