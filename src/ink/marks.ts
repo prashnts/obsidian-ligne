@@ -132,7 +132,9 @@ export function steps(svg: SVGSVGElement): Step[] {
   return out
 }
 
-interface Kept { mark: Mark | null, version: number, e: any, was: any[], label?: number }
+interface Kept { mark: Mark | null, version: number, e: any, was: any[], label?: number, svg?: Drawn }
+/** Excalidraw's drawing of an element, and where its corner is from the element's x, y. */
+interface Drawn { play: Step[], dx: number, dy: number, of: string }
 /** What the look of a stroke hangs on: Excalidraw also gives new versions for other reasons. */
 const looks = (e: any) => [e.points, e.pressures, e.x, e.y, e.angle, e.strokeColor, e.strokeWidth, e.opacity, e.simulatePressure,
   e.strokeOptions?.variability, e.strokeOptions?.streamline]
@@ -155,8 +157,12 @@ export class Marks {
       let k = this.of.get(e.id)
       if (!k || k.version !== e.version || k.label !== label?.version) {
         const was = e.type === 'freedraw' ? looks(e) : []
-        k = k?.was.length && was.length && k.was.every((v, i) => v === was[i]) ? { ...k, version: e.version, e }
-          : { mark: this.make(e, label), version: e.version, e, was, label: label?.version }
+        if (k?.was.length && was.length && k.was.every((v, i) => v === was[i])) k = { ...k, version: e.version, e }
+        else {
+          const made: Kept = { mark: null, version: e.version, e, was, label: label?.version, svg: k?.svg }
+          made.mark = this.make(e, made, label)
+          k = made
+        }
       }
       next.set(e.id, k)
       if (k.mark) out.push(k.mark)
@@ -168,13 +174,13 @@ export class Marks {
   /** All that is written is drawn again (a font arrived). */
   letters() { for (const k of this.of.values()) if (k.mark && (k.e.type === 'text' || k.label !== undefined)) this.changed(k.mark) }
 
-  private make(e: any, label?: any): Mark | null {
+  private make(e: any, k: Kept, label?: any): Mark | null {
     switch (e.type) {
       case 'freedraw': return e.points.length ? inkMark(e) : null
       case 'image': return this.image(e)
       case 'frame': case 'magicframe': return frame(e)
       case 'selection': return null
-      default: return this.other(e, label)
+      default: return this.other(e, k, label)
     }
   }
 
@@ -199,22 +205,38 @@ export class Marks {
     return mark
   }
 
-  /** Shapes, lines, arrows, text: Excalidraw's own drawing of it, as soon as it comes. */
-  private other(e: any, label?: any): Mark {
-    let play: Step[] = [], dx = 0, dy = 0
+  /** The element a mark stands for. */
+  el(id: string) { return this.of.get(id)?.e }
+
+  /** Whether what this element looks like is on the screen as soon as its mark is. */
+  ready(id: string) { return !this.of.get(id)?.mark?.late }
+
+  /** Shapes, lines, arrows, text: Excalidraw's own drawing of it, as soon as it comes. One that only
+   *  moved keeps the drawing it has. */
+  private other(e: any, k: Kept, label?: any): Mark {
     const box = grow(label ? join(boxOfEl(e), boxOfEl(label)) : boxOfEl(e), 3 * (e.strokeWidth ?? 1) + 24)
-    const mark: Mark = { id: e.id, box, look: '', cost: 60, paint: g => { g.translate(dx - box[0], dy - box[1]); play.forEach(s => s(g)) } }
+    const mark: Mark = { id: e.id, box, look: '', cost: 60, paint: g => {
+      if (!k.svg) return
+      g.translate(e.x + k.svg.dx - box[0], e.y + k.svg.dy - box[1])
+      k.svg.play.forEach(s => s(g))
+    } }
+    const of = JSON.stringify([shape(e), label && { ...shape(label), x: label.x - e.x, y: label.y - e.y }])
+    if (k.svg?.of === of) return mark
+    k.svg = undefined; mark.late = true
     this.src.svg(label ? [e, label] : [e]).then(svg => {
       // an export is moved to (0, 0): the first thing placed in it stands at the element's x, y
       const first = [...svg.querySelectorAll('[transform]')].find(n => !n.closest('defs, mask'))
       const at = /translate\(\s*(-?[\d.e+-]+)[ ,]+(-?[\d.e+-]+)/.exec(first?.getAttribute('transform') ?? '')
-      dx = e.x - (at ? +at[1] : 0); dy = e.y - (at ? +at[2] : 0)
-      play = steps(svg)
+      k.svg = { play: steps(svg), dx: -(at ? +at[1] : 0), dy: -(at ? +at[2] : 0), of }
+      mark.late = false
       this.changed(mark)
-    }).catch(err => console.warn('ink: not drawn', e.type, err))
+    }).catch(err => { mark.late = false; console.warn('ink: not drawn', e.type, err) })
     return mark
   }
 }
+
+/** An element without what does not show, or only says where it is. */
+const shape = ({ x, y, version, versionNonce, updated, index, boundElements, groupIds, customData, ...e }: any) => e
 
 /** Excalidraw's corner radius for a picture. */
 function corner(e: any) {

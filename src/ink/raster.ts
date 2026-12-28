@@ -20,6 +20,8 @@ export interface Mark {
   paint?(c: CanvasRenderingContext2D, px: number): void
   /** Roughly how long it takes to draw: points, for ink. */
   cost: number
+  /** Not yet: it draws nothing until its picture is there. */
+  late?: boolean
 }
 
 type Canvas = HTMLCanvasElement
@@ -75,6 +77,14 @@ class Run {
     else { c.fillStyle = m.ink.color; c.fill(this.path!) }
     c.globalAlpha = 1
   }
+}
+
+/** Draws marks at once, scene (0, 0) at (tx, ty), s device px a unit. */
+export function drawMarks(c: Ctx, marks: readonly Mark[], s: number, tx: number, ty: number) {
+  c.lineCap = c.lineJoin = 'round'
+  let run: Run | undefined
+  for (const m of marks) if (run?.takes(m)) run.add(m); else { run?.draw(c, s, tx, ty); run = new Run([m]) }
+  run?.draw(c, s, tx, ty)
 }
 
 interface Tile { ix: number, iy: number, c?: Canvas, dirty?: Box }

@@ -30,6 +30,8 @@ export interface Out {
   tap(n: number, at: XY): void
   /** A finger rested on `at`; if this is true, drag() follows it from here on. */
   hold(at: XY): boolean
+  /** A finger starts to move from `at`: true if it moves something there (then drag()), not the view. */
+  grab(at: XY): boolean
   drag(from: XY, to: XY, done: boolean): void
 }
 
@@ -114,6 +116,7 @@ export class Hand {
     }
     if (dist(t.from, t.at) < (t.wary ? WARY : others.length ? START / 2 : START)) return
     this.rest()
+    if (!others.length && !this.view && this.out.grab(t.from)) { t.is = 'drag'; this.taps = undefined; this.out.drag(t.from, t.at, false); return }
     this.look([t.id, ...others.map(o => o.id)], p.t)
   }
 

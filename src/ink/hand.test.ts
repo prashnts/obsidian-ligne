@@ -4,7 +4,7 @@ import type { XY } from '../core/geom.ts'
 import { Hand, type Kind } from './hand.ts'
 
 /** A hand on a table: plays touches, writes down what comes out. The view's zoom and offset add up. */
-function table(o: { fingers?: boolean, hold?: boolean } = {}) {
+function table(o: { fingers?: boolean, hold?: boolean, grab?: boolean } = {}) {
   const log: string[] = [], cam = { x: 0, y: 0, k: 1 }, before = { x: 0, y: 0, k: 1 }
   let now = 0, timers: { at: number, f: () => void }[] = []
   const hand = new Hand({
@@ -12,7 +12,7 @@ function table(o: { fingers?: boolean, hold?: boolean } = {}) {
     camera: (a, b, k) => { cam.x += b[0] - a[0]; cam.y += b[1] - a[1]; cam.k *= k; log.push('camera') },
     glide: v => { if (v) log.push(`glide ${v.map(Math.round)}`); else if (log.at(-1) !== 'still') { log.push('still'); Object.assign(before, cam) } },
     back: () => { Object.assign(cam, before); log.push('back') },
-    tap: n => log.push('tap ' + n), hold: () => { log.push('hold'); return !!o.hold },
+    tap: n => log.push('tap ' + n), hold: () => { log.push('hold'); return !!o.hold }, grab: () => !!o.grab,
     drag: (_a, _b, done) => log.push(done ? 'dropped' : 'drag'),
   }, (ms, f) => { const x = { at: now + ms, f }; timers.push(x); return () => { timers = timers.filter(y => y !== x) } })
   hand.fingers = !!o.fingers
@@ -129,6 +129,12 @@ test('a resting finger takes something up and drags it', () => {
   const h = table({ hold: true })
   h.down(1, [200, 300], 0); h.pass(450); h.move(1, [220, 300], 460); h.up(1, [220, 300], 500)
   assert.deepEqual(h.log, ['hold', 'drag', 'dropped'])
+})
+
+test('a finger on something that is taken up moves that, not the view', () => {
+  const h = table({ grab: true })
+  h.down(1, [200, 300], 0); h.move(1, [220, 300], 40); h.move(1, [230, 300], 50); h.up(1, [230, 300], 90)
+  assert.deepEqual(h.log, ['drag', 'drag', 'dropped'])
 })
 
 test('big contacts are palms', () => {
