@@ -8,7 +8,7 @@ const read = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ??
 
 export class Door {
   readonly ink: Ink
-  private button = h('button', { cls: 'ligne-inkbtn', type: 'button', title: 'Draw by hand', 'aria-label': 'Draw by hand', html: svg('ink', 22) })
+  private button = h('button', { cls: 'ligne-inkbtn', type: 'button', title: 'Draw by hand', html: svg('ink', 22) })
 
   constructor(private home: Omit<Home, 'store'>) {
     this.ink = new Ink({ ...home, store: { get: () => read(TOOLS), set: p => localStorage.setItem(TOOLS, JSON.stringify(p)) } })

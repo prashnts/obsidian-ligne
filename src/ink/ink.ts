@@ -815,7 +815,7 @@ export class Ink implements Deck {
   private photoTools(e: any): Node[] {
     const o = current(e, this.photo), show = (p: 'levels' | 'cut') => () => { this.panel = this.panel === p ? '' : p; this.ui() }
     const slide = (name: string, value: number, done: (v: number) => void) => {
-      const r = h('input', { type: 'range', min: 0, max: 1, step: .01, value, title: name, 'aria-label': name }) as HTMLInputElement
+      const r = h('input', { type: 'range', min: 0, max: 1, step: .01, value, title: name }) as HTMLInputElement
       r.onchange = () => done(+r.value)
       return h('div', { cls: 'ink-row' }, h('span', { cls: 'ink-name' }, name), r)
     }

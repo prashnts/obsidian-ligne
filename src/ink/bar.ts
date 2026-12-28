@@ -48,8 +48,9 @@ const num = (w: number) => w < 10 ? String(Math.round(w * 10) / 10).replace(/^0/
 const COLOURED: Kind[] = ['pen', 'nib', 'marker', 'fill', 'shape', 'text'], WIDE: Kind[] = ['pen', 'nib', 'marker', 'rubber', 'shape', 'text']
 const CLEAR: Kind[] = ['pen', 'marker', 'fill']
 
+// title, not aria-label: Obsidian makes tooltips of those, which stay when the button goes
 export const button = (icon: Icon, title: string, click: (e: Event) => void, on = false, extra: Kid = undefined) =>
-  h('button', { cls: 'ink-btn' + (on ? ' on' : ''), type: 'button', title, 'aria-label': title, 'aria-pressed': String(on), onclick: click, html: svg(icon) }, extra)
+  h('button', { cls: 'ink-btn' + (on ? ' on' : ''), type: 'button', title, 'aria-pressed': String(on), onclick: click, html: svg(icon) }, extra)
 
 const label = (t: string) => h('div', { cls: 'ink-label' }, t)
 
@@ -80,7 +81,7 @@ export class Bar {
   /** The card stands beside the button it belongs to. */
   private place() {
     if (!this.deck.card) return
-    const b = this.el.querySelector<HTMLElement>(`[data-id="${this.deck.card}"]`) ?? this.el.querySelector<HTMLElement>('[aria-label^="Paper"]')
+    const b = this.el.querySelector<HTMLElement>(`[data-id="${this.deck.card}"]`) ?? this.el.querySelector<HTMLElement>('[title^="Paper"]')
     const host = this.el.parentElement
     if (!b || !host) return
     const r = b.getBoundingClientRect(), o = host.getBoundingClientRect(), c = this.card.getBoundingClientRect(), e = this.deck.prefs.edge

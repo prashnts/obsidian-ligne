@@ -163,6 +163,9 @@ with sync_playwright() as pw:
     time.sleep(.6); shot('10-ink'); run("door.ink.leave(); await T.sleep(500)"); shot('11-excalidraw')
     check('Excalidraw back to size', run("const s = T.api().getAppState(), r = door.home.app.getBoundingClientRect(); return [s.width - r.width, s.height - r.height]"), [0, 0])
     check('no errors', errs, [])
+    if not app:
+        n = run('return T.els().length'); time.sleep(.8); page.reload(); page.wait_for_function('window.door'); time.sleep(1.2); page.evaluate(JS)
+        check('the page keeps the drawing, pictures too', run("const e = T.api().getSceneElements(); return [e.length, e.filter(e => e.type === 'image').every(e => T.api().getFiles()[e.fileId])]"), [n, True])
     if app: print('saved file:', run("await app.workspace.getLeavesOfType('excalidraw')[0].view.save?.(); await T.sleep(800); return (await app.vault.read(app.workspace.getLeavesOfType('excalidraw')[0].view.file)).length"))
     else: b.close()
 print(f'{ok} ok, {bad} bad')
