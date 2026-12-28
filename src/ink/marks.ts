@@ -1,6 +1,6 @@
 // The scene's elements as marks for the renderer. Ink is drawn here; everything else (shapes, arrows,
 // text) is drawn the way Excalidraw draws it, from its own SVG export of that one element.
-import type { XY } from '../core/geom.ts'
+import { dist, type XY } from '../core/geom.ts'
 import type { Mark } from './raster.ts'
 import { isWire, lineOf, outline, pxOf, traceLine, traceShape, widest } from './stroke.ts'
 import { EMPTY, boxOf, grow, join, type Box } from './view.ts'
@@ -45,6 +45,15 @@ export function inkMark(e: any): Mark {
       wire ? traceLine(c, pts, ox - at.x, oy - at.y, skip) : traceShape(c, pts, ox - at.x, oy - at.y)
     },
   }
+}
+
+/** An area with nothing but a colour, as the fill tool makes them: the same as Excalidraw's own picture of it. */
+const isArea = (e: any) => e.type === 'line' && e.strokeColor === 'transparent' && e.fillStyle === 'solid' && !e.roughness && !e.roundness && !e.startArrowhead && !e.endArrowhead
+  && e.points.length > 3 && dist(e.points[0], e.points.at(-1)) < .01 && e.backgroundColor !== 'transparent'
+function areaMark(e: any): Mark {
+  const pts = pointsOf(e)
+  return { id: e.id, box: boxOf(pts), cost: pts.length, look: '', ink: { color: e.backgroundColor, width: 0, alpha: e.opacity / 100, odd: true },
+    trace(c, ox, oy) { pts.forEach(([x, y], i) => i ? c.lineTo(x - ox, y - oy) : c.moveTo(x - ox, y - oy)); c.closePath() } }
 }
 
 export const all = (marks: readonly Mark[]) => marks.reduce((b, m) => join(b, m.box), EMPTY)
@@ -174,12 +183,15 @@ export class Marks {
     return out
   }
 
+  mark(id: string) { return this.of.get(id)?.mark ?? undefined }
+
   /** All that is written is drawn again (a font arrived). */
   letters() { for (const k of this.of.values()) if (k.mark && (k.e.type === 'text' || k.label !== undefined)) this.changed(k.mark) }
 
   private make(e: any, k: Kept, label?: any): Mark | null {
     switch (e.type) {
       case 'freedraw': return e.points.length ? inkMark(e) : null
+      case 'line': return isArea(e) ? areaMark(e) : this.other(e, k, label)
       case 'image': return this.image(e)
       case 'frame': case 'magicframe': return frame(e)
       case 'selection': return null

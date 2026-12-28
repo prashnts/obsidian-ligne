@@ -4,6 +4,7 @@
 import { dist, type XY } from '../core/geom.ts'
 import { bump, make, type Convert } from '../make.ts'
 import type { Api, ExportSvg } from '../tool.ts'
+import { Above } from './above.ts'
 import { Bar, button, chip, h, type Deck } from './bar.ts'
 import { inside } from './cut.ts'
 import { FILL, MARKER, STAY, area, blank, boxOfAll, newId, caught, copies, go, isInk, moveAll, pick, stroke, together, under, wipe, type Move } from './els.ts'
@@ -13,12 +14,12 @@ import { Marks, all, boxOfEl, cornersOf, middle, turn } from './marks.ts'
 import { drawPaper, onGrid } from './paper.ts'
 import { canvasOf, current, edit, fileOf, type PhotoHost } from './photo.ts'
 import { cropOf, cropped, pulled, type Crop, type Edit } from './picture.ts'
-import { Raster, drawMarks, type Mark } from './raster.ts'
+import { Raster, drawMarks, fine, type Mark } from './raster.ts'
 import { HALF, along, degrees, edgeAt, onRuler, pull, type Ruler } from './ruler.ts'
 import { Scene } from './scene.ts'
 import { outline, pxOf, traceLine, traceShape } from './stroke.ts'
 import { COLOURED, PALETTES, drew, prefs, type Drawn, type Prefs, type Slot } from './tools.ts'
-import { Trace, dense, level, nib, nibPressures, shaped, type Shape } from './trace.ts'
+import { Trace, dense, level, nib, nibPressures, rounded, shaped, type Shape } from './trace.ts'
 import { boxOf, fit, grow, has, isEmpty, meet, moved, seen, spin, spinBox, toScene, toScreen, upright, type Box, type Cam } from './view.ts'
 
 export interface Home {
@@ -41,7 +42,7 @@ const GRIP = 18                                    // px around a handle
 
 /** What the pen is doing. */
 type Doing =
-  | { do: 'ink', slot: Drawn, trace: Trace, ahead: XY[], rest: XY, edge: number, timer?: any, shape?: Shape }
+  | { do: 'ink', slot: Drawn, trace: Trace, ahead: XY[], rest: XY, edge: number, above?: Above, timer?: any, shape?: Shape }
   | { do: 'rub', slot: Drawn, at: XY, by: Map<string, any[]>, from: Map<string, string>, els: Map<string, any> }
   | { do: 'lasso', pts: XY[] }
   | { do: 'move', from: XY, how: 'move' | 'turn' | number, m: Move, ids: Set<string>, box: Box, at: XY[], pic: Pic, mark: Mark[], moved: boolean, others: Box[], lines: [XY, XY][] }
@@ -54,7 +55,7 @@ interface Pic { c: HTMLCanvasElement, x: number, y: number, s: number, a: number
 /** Something shown on the live canvas until the tiles have it. */
 /** An angle as Excalidraw keeps it. */
 const full = (a: number) => (a % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
-interface Held { box: Box, ids: string[], under?: boolean, draw(): void }
+interface Held { box: Box, ids: string[], above?: Above, draw(): void }
 
 export class Ink implements Deck {
   readonly el = h('div', { cls: 'ink' })
@@ -285,7 +286,7 @@ export class Ink implements Deck {
   private release() {
     const n = this.held.length
     if (!n) return
-    this.held = this.held.filter(x => !this.raster.clean(x.box) || !x.ids.every(i => this.marks.ready(i)))
+    this.held = this.held.filter(x => { const on = !this.raster.clean(x.box) || !x.ids.every(i => this.marks.ready(i)); if (!on) x.above?.free(); return on })
     if (this.held.length !== n) this.stale.live = true
   }
 
@@ -302,9 +303,14 @@ export class Ink implements Deck {
 
   /** Goes under the lines. */
   private low(s: Slot) { return this.prefs.sorted && (s.kind === 'marker' || s.kind === 'fill') }
+  private paintOver(a: Above, els: any[]) {
+    a.paint(this.live.getContext('2d')!, els.map(e => this.marks.mark(e.id)).filter(m => m) as Mark[], this.raster.origin(this.cam, this.dpr), this.cam.z * this.dpr, this.cam.a ?? 0, this.dpr)
+  }
+  /** Its place in the pile, and what is over it there. */
+  private over(s: Slot, box: Box) { return under(this.scene.els, grow(box, s.kind === 'fill' ? 0 : this.wide(s) / 2), s.kind === 'fill' ? FILL : MARKER) }
 
   private pen2d() {
-    const c = this.live.getContext('2d')!, S = this.cam.z * this.dpr, a = this.cam.a ?? 0, o = spin([this.cam.x * S, this.cam.y * S], a), cos = Math.cos(a) * S, sin = Math.sin(a) * S
+    const c = this.live.getContext('2d')!, S = this.cam.z * this.dpr, a = this.cam.a ?? 0, o = this.raster.origin(this.cam, this.dpr), cos = Math.cos(a) * S, sin = Math.sin(a) * S
     c.setTransform(cos, sin, -sin, cos, ...o)
     c.lineCap = c.lineJoin = 'round'
     return c
@@ -314,10 +320,15 @@ export class Ink implements Deck {
     const c = this.live.getContext('2d')!, d = this.doing
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1
     c.clearRect(0, 0, this.live.width, this.live.height)
-    for (const x of this.held) x.draw()
-    const mul = d?.do === 'ink' && this.low(d.slot) || this.held.some(x => x.under)
-    this.live.classList.toggle('under', mul)
-    if (d?.do === 'ink') this.drawInk(d.slot, d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead), d.trace)
+    // what goes under the lines first: they are painted into it
+    for (const x of this.held) if (x.above) x.draw()
+    if (d?.do === 'ink' && d.above) {
+      const pts = d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead)
+      this.drawInk(d.slot, pts, d.trace)
+      this.paintOver(d.above, this.over(d.slot, boxOf(pts)).over)
+    }
+    for (const x of this.held) if (!x.above) x.draw()
+    if (d?.do === 'ink' && !d.above) this.drawInk(d.slot, d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead), d.trace)
     else if (d?.do === 'rub') { const g = this.pen2d(); g.beginPath(); g.arc(...d.at, this.wide(d.slot) / 2, 0, 7); g.lineWidth = 1.2 / this.cam.z; g.strokeStyle = 'rgba(60,70,80,.7)'; g.fillStyle = 'rgba(255,255,255,.5)'; g.fill(); g.stroke() }
     else if (d?.do === 'lasso') this.drawLasso(d.pts)
     else if (d?.do === 'shape') this.drawShape(d.slot, d.a, d.b)
@@ -326,15 +337,16 @@ export class Ink implements Deck {
     this.live.getContext('2d')!.globalAlpha = 1
   }
 
-  private drawInk(s: Drawn, pts: XY[], tr?: Trace) {
-    const c = this.pen2d(), org = pts[0]
+  /** With the points as they will be kept and drawn. */
+  private drawInk(s: Drawn, raw: XY[], tr?: Trace) {
+    const c = this.pen2d(), pts = rounded(raw, this.cam.z), org = pts[0]
     c.translate(...org)
     c.globalAlpha = s.alpha; c.fillStyle = c.strokeStyle = s.color; c.beginPath()
     if (s.kind === 'nib') {
       const fat = this.fat(pts.length, tr)
       traceShape(c, outline({ points: pts, pressures: nibPressures(fat), strokeWidth: nib(s.width) }), ...org); c.fill()
-    } else if (s.kind === 'fill') { traceLine(c, pts, ...org); c.fill() }
-    else { c.lineWidth = this.wide(s); traceLine(c, pts.length === 1 ? [pts[0], [pts[0][0] + .01, pts[0][1]]] : pts, ...org); c.stroke() }
+    } else if (s.kind === 'fill') { for (const p of pts) c.lineTo(p[0] - org[0], p[1] - org[1]); c.fill('evenodd') }
+    else { c.lineWidth = this.wide(s); traceLine(c, pts.length === 1 ? [pts[0], [pts[0][0] + .01, pts[0][1]]] : pts, ...org, fine(this.cam.z * this.dpr)); c.stroke() }
   }
   private fat(n: number, tr?: Trace) { return tr && (this.doing as any)?.shape === undefined ? tr.widths(n) : Array.from({ length: n }, () => .6) }
 
@@ -538,7 +550,7 @@ export class Ink implements Deck {
     else if (s.kind === 'text') this.doing = { do: 'text', at }
     else {
       const edge = this.rule && s.kind !== 'fill' ? edgeAt(this.rule, p.at) : 0
-      this.doing = { do: 'ink', slot: s, trace: new Trace(at, p.t), ahead: [], rest: p.at, edge }
+      this.doing = { do: 'ink', slot: s, trace: new Trace(at, p.t), ahead: [], rest: p.at, edge, above: this.low(s) ? new Above() : undefined }
       if (edge) this.doing.trace = new Trace(toScene(this.cam, this.onEdge(this.doing, p.at)), p.t)
       this.rest(p.at)
     }
@@ -617,10 +629,13 @@ export class Ink implements Deck {
     if (s.kind === 'fill' && pts.length < 3) return
     const fat = d.shape ? pts.map(() => .6) : d.trace.widths(pts.length)
     const e = s.kind === 'fill' ? area(this.like, pts, o, z) : stroke(this.like, pts, o, z, s.kind === 'nib' ? fat : undefined)
-    const low = this.low(s)
-    this.insert([e], low ? under(this.scene.els, grow(boxOfEl(e), s.kind === 'fill' ? 0 : this.wide(s) / 2), s.kind === 'fill' ? FILL : MARKER) : undefined)
-    const draw = () => { const was = this.doing; (this as any).doing = d.shape ? d : undefined; this.drawInk(s, pts, d.trace); this.doing = was }
-    this.hold({ box: grow(boxOfEl(e), this.wide(s) / 2), ids: [e.id], draw, under: low })
+    const { at, over } = d.above ? this.over(s, boxOfEl(e)) : { at: undefined, over: [] }
+    this.insert([e], at)
+    const draw = () => {
+      const was = this.doing; (this as any).doing = d.shape ? d : undefined; this.drawInk(s, pts, d.trace); this.doing = was
+      if (d.above) this.paintOver(d.above, over)
+    }
+    this.hold({ box: grow(boxOfEl(e), this.wide(s) / 2), ids: [e.id], draw, above: d.above })
     this.drew(s.color)
   }
 

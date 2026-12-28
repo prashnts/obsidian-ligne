@@ -23,13 +23,14 @@ test('a stroke is a plain freedraw element, as wide in old and new Excalidraws',
 
 test('a marker goes under the writing, over the picture and older markers', () => {
   const img = box('image', 0, 0, 100, 100), old = ink([[0, 50], [100, 50]], { alpha: .3 }), pen = ink([[10, 50], [90, 52]]), far = ink([[500, 500], [510, 510]])
-  assert.equal(under([img, old, pen, far], [20, 40, 60, 60]), 2)
-  assert.equal(under([pen, img], [20, 40, 60, 60]), 2)         // the picture hides that ink anyway
-  assert.equal(under([far, pen], [20, 40, 60, 60]), 1)
-  assert.equal(under([far, pen], [900, 900, 950, 950]), 2)
+  assert.equal(under([img, old, pen, far], [20, 40, 60, 60]).at, 2)
+  assert.equal(under([pen, img], [20, 40, 60, 60]).at, 2)         // the picture hides that ink anyway
+  assert.equal(under([far, pen], [20, 40, 60, 60]).at, 1)
+  assert.equal(under([far, pen], [900, 900, 950, 950]).at, 2)
+  assert.deepEqual(under([img, old, pen, far], [20, 40, 60, 60]).over, [pen])
   const full = ink([[0, 50], [100, 50]], { low: true })          // a marker at 100 % is still one
-  assert.equal(under([full, pen], [20, 40, 60, 60]), 1)
-  assert.equal(under([img, old, pen], [20, 40, 60, 60], FILL), 1) // a fill: under the markers too
+  assert.equal(under([full, pen], [20, 40, 60, 60]).at, 1)
+  assert.equal(under([img, old, pen], [20, 40, 60, 60], FILL).at, 1) // a fill: under the markers too
 })
 
 test('the rubber cuts strokes, leaves the rest and what is locked', () => {

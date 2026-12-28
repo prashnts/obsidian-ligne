@@ -52,17 +52,23 @@ const filled = (e: any) => e.backgroundColor && e.backgroundColor !== 'transpare
 /** Pictures lie lowest, then fills, then markers, then lines and writing: Concepts' own layers. */
 export const FILL = 1, MARKER = 2
 const layer = (e: any) => e.type === 'image' ? 0 : filled(e) ? FILL : isInk(e) && (e.customData?.ink?.low || e.opacity < 100) ? MARKER : 3
-/** Where a fill or a marker goes: on what it lies on of its own layer and lower ones, under the rest. */
-export function under(els: readonly any[], box: Box, mine = MARKER): number {
-  let at = els.length, found = false
+const boxes = new WeakMap<any, { v: number, box: Box }>()
+const boxAt = (e: any): Box => {
+  let k = boxes.get(e)
+  if (!k || k.v !== e.version) boxes.set(e, k = { v: e.version, box: boxOfEl(e) })
+  return k.box
+}
+/** Where a fill or a marker goes: on what it lies on of its own layer and lower ones, under the rest, which is `over`. */
+export function under(els: readonly any[], box: Box, mine = MARKER): { at: number, over: any[] } {
+  const over: any[] = []
+  let at = els.length
   for (let i = els.length - 1; i >= 0; i--) {
     const e = els[i]
-    if (e.isDeleted || !meet(boxOfEl(e), box)) continue
-    found = true
-    if (layer(e) <= mine) return i + 1
-    at = i
+    if (e.isDeleted || !meet(boxAt(e), box)) continue
+    if (layer(e) <= mine) return { at: i + 1, over }
+    over.push(e); at = i
   }
-  return found ? at : els.length
+  return { at, over }
 }
 
 /** What a rubber of radius r, going from a to b, does to the strokes: what is left of each it touches. */

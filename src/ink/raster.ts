@@ -14,8 +14,8 @@ export interface Mark {
   look: string
   /** Ink: adds its shape to a path, less (ox, oy); `skip` is about a pixel. */
   trace?(c: Path2D, ox: number, oy: number, skip: number): void
-  /** Ink: its colour, line width (0: filled) and opacity (0 .. 1). */
-  ink?: { color: string, width: number, alpha: number }
+  /** Ink: its colour, line width (0: filled; odd: not where its outline goes round twice) and opacity (0 .. 1). */
+  ink?: { color: string, width: number, alpha: number, odd?: boolean }
   /** Lines this many screen px wide, whatever the zoom. */
   wire?: number
   /** Anything else draws itself, in scene units from the corner of its box; px: a device pixel;
@@ -81,10 +81,13 @@ class Run {
     }
     c.globalAlpha = m.ink.alpha
     if (m.ink.width) { c.strokeStyle = m.ink.color; c.lineWidth = wire || m.ink.width; c.stroke(this.path!) }
-    else { c.fillStyle = m.ink.color; c.fill(this.path!) }
+    else { c.fillStyle = m.ink.color; c.fill(this.path!, m.ink.odd ? 'evenodd' : 'nonzero') }
     c.globalAlpha = 1
   }
 }
+
+/** About a pixel, in scene units: a line's points nearer than that to each other are left out. */
+export const fine = (s: number) => 2 ** Math.floor(Math.log2(1.5 / s))
 
 /** Draws marks at once, scene (0, 0) at (tx, ty), s device px a unit, turned by a. */
 export function drawMarks(c: Ctx, marks: readonly Mark[], s: number, tx: number, ty: number, a = 0, dpr = 1) {
@@ -250,6 +253,13 @@ export class Raster {
 
   private drop() { if (this.job) { this.free(this.job.c); this.job = undefined } }
 
+  private near(s: number, a: number) { return Math.abs(s / this.s - 1) < 1e-9 && Math.abs(a - this.a) < 1e-9 }
+  /** Where the scene's (0, 0) goes on the canvas: whole pixels when the tiles fit the view. */
+  origin(cam: Cam, dpr: number): [number, number] {
+    const s = cam.z * dpr, a = cam.a ?? 0, o = spin([cam.x * s, cam.y * s], a)
+    return this.near(s, a) ? [Math.round(o[0]), Math.round(o[1])] : [o[0], o[1]]
+  }
+
   /** Draws the view for `cam` (dpr device px per screen px) onto c. `moving`: the zoom or the angle is changing. */
   frame(c: Ctx, cam: Cam, dpr: number, moving = false) {
     const s = cam.z * dpr, a = cam.a ?? 0, { w, h } = this
@@ -257,9 +267,7 @@ export class Raster {
     this.dpr = dpr
     const q = s / this.s
     if ((Math.abs(q - 1) > 1e-9 || Math.abs(a - this.a) > 1e-9) && (!moving || q > 1.9 || q < .52)) this.turn(s, a)
-    // the scene's (0, 0) on the canvas
-    const k = s / this.s, da = a - this.a, near = Math.abs(k - 1) < 1e-9 && Math.abs(da) < 1e-9, o = spin([cam.x * s, cam.y * s], a)
-    const tx = near ? Math.round(o[0]) : o[0], ty = near ? Math.round(o[1]) : o[1], size = TILE * k
+    const k = s / this.s, da = a - this.a, near = this.near(s, a), [tx, ty] = this.origin(cam, dpr), size = TILE * k
     // the canvas in the tiles' own frame
     const seen = boxOf(([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]] as const).map(p => spin([p[0] - tx, p[1] - ty], -da)))
     const [x0, y0, x1, y1] = seen.map(v => Math.floor(v / size))

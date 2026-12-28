@@ -81,7 +81,6 @@
 .ink.dark .ink-sheets { filter: invert(93%) hue-rotate(180deg); }
 .ink-sheets canvas { touch-action: none; }
 .ink-sheets canvas:last-child { cursor: crosshair; }
-.ink-sheets canvas.under { mix-blend-mode: multiply; }
 .ink-bar, .ink-card, .ink-strip { position: absolute; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 8%), 0 4px 14px rgb(0 0 0 / 10%); touch-action: manipulation; }
 .ink-bar { display: flex; gap: 1px; padding: 2px; overflow: auto; scrollbar-width: none; }

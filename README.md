@@ -49,7 +49,7 @@ meanwhile, so a stroke costs the same however full the page is. Everything it ma
 - One colour for all of them, on the bar: a tap opens the palettes, the dropper and the picker; the four
   beside it are the ones drawn with last. It also colours what is selected.
 - Pictures lie lowest, then fills, markers, and lines on top, whatever came first (*goes under the lines* in
-  the marker's and the fill's card; off: as drawn).
+  the marker's and the fill's card; off: as drawn). A stroke looks the same while it is drawn and after.
 - Paper: colour; squares, dots, graph, lines or isometric; snapping; a ruler (a finger in its middle moves
   it, near an end turns it; the pen follows its edge).
 - Pictures (button, paste, drop): crop, mirror, grey, light and dark, a plain background taken out (touch
@@ -58,8 +58,8 @@ meanwhile, so a stroke costs the same however full the page is. Everything it ma
   space or the middle button pans, Ctrl + wheel zooms.
 
 Checks: `tools/ink.py` (made-up pen, palm and fingers, in the page or in Obsidian), `tools/ink-view.py`
-(zoom, turning, widths), `tools/ink-colour.py` (colour, stacking, dark mode), `tools/ink-app.py`
-(Obsidian's mobile layout). Icons: Material Design Icons (Apache 2.0). The nib's outline follows
+(zoom, turning, widths), `tools/ink-colour.py` (colour, stacking, dark mode), `tools/ink-live.py`
+(a stroke does not change when the pen is lifted), `tools/ink-app.py` (Obsidian's mobile layout). Icons: Material Design Icons (Apache 2.0). The nib's outline follows
 perfect-freehand (MIT, Steve Ruiz), so that it looks the same as in Excalidraw.
 
 ## Modes and keys of ligne
