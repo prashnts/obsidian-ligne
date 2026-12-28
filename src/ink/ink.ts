@@ -4,9 +4,9 @@
 import { dist, type XY } from '../core/geom.ts'
 import { bump, make, type Convert } from '../make.ts'
 import type { Api, ExportSvg } from '../tool.ts'
-import { Bar, button, h, type Deck } from './bar.ts'
+import { Bar, button, chip, h, type Deck } from './bar.ts'
 import { inside } from './cut.ts'
-import { STAY, area, blank, boxOfAll, newId, caught, copies, go, isInk, moveAll, pick, stroke, together, under, wipe, type Move } from './els.ts'
+import { FILL, MARKER, STAY, area, blank, boxOfAll, newId, caught, copies, go, isInk, moveAll, pick, stroke, together, under, wipe, type Move } from './els.ts'
 import { Hand, type Out, type Press } from './hand.ts'
 import { lineUp } from './lineup.ts'
 import { Marks, all, boxOfEl, cornersOf, middle, turn } from './marks.ts'
@@ -17,7 +17,7 @@ import { Raster, drawMarks, type Mark } from './raster.ts'
 import { HALF, along, degrees, edgeAt, onRuler, pull, type Ruler } from './ruler.ts'
 import { Scene } from './scene.ts'
 import { outline, pxOf, traceLine, traceShape } from './stroke.ts'
-import { PALETTES, prefs, type Prefs, type Slot } from './tools.ts'
+import { COLOURED, PALETTES, drew, prefs, type Drawn, type Prefs, type Slot } from './tools.ts'
 import { Trace, dense, level, nib, nibPressures, shaped, type Shape } from './trace.ts'
 import { boxOf, fit, grow, has, isEmpty, meet, moved, seen, spin, spinBox, toScene, toScreen, upright, type Box, type Cam } from './view.ts'
 
@@ -41,11 +41,11 @@ const GRIP = 18                                    // px around a handle
 
 /** What the pen is doing. */
 type Doing =
-  | { do: 'ink', slot: Slot, trace: Trace, ahead: XY[], rest: XY, edge: number, timer?: any, shape?: Shape }
-  | { do: 'rub', slot: Slot, at: XY, by: Map<string, any[]>, from: Map<string, string>, els: Map<string, any> }
+  | { do: 'ink', slot: Drawn, trace: Trace, ahead: XY[], rest: XY, edge: number, timer?: any, shape?: Shape }
+  | { do: 'rub', slot: Drawn, at: XY, by: Map<string, any[]>, from: Map<string, string>, els: Map<string, any> }
   | { do: 'lasso', pts: XY[] }
   | { do: 'move', from: XY, how: 'move' | 'turn' | number, m: Move, ids: Set<string>, box: Box, at: XY[], pic: Pic, mark: Mark[], moved: boolean, others: Box[], lines: [XY, XY][] }
-  | { do: 'shape', slot: Slot, a: XY, b: XY }
+  | { do: 'shape', slot: Drawn, a: XY, b: XY }
   | { do: 'text', at: XY }
   | { do: 'crop', how: XY, was: XY }
   | { do: 'dropper', at: XY, color?: string }
@@ -300,6 +300,9 @@ export class Ink implements Deck {
   /** A tool's line width in scene units, now. */
   private wide(s: Slot) { return s.px || s.kind === 'rubber' ? s.width / this.cam.z : s.width }
 
+  /** Goes under the lines. */
+  private low(s: Slot) { return this.prefs.sorted && (s.kind === 'marker' || s.kind === 'fill') }
+
   private pen2d() {
     const c = this.live.getContext('2d')!, S = this.cam.z * this.dpr, a = this.cam.a ?? 0, o = spin([this.cam.x * S, this.cam.y * S], a), cos = Math.cos(a) * S, sin = Math.sin(a) * S
     c.setTransform(cos, sin, -sin, cos, ...o)
@@ -312,7 +315,7 @@ export class Ink implements Deck {
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1
     c.clearRect(0, 0, this.live.width, this.live.height)
     for (const x of this.held) x.draw()
-    const mul = d?.do === 'ink' && (d.slot.kind === 'marker' || d.slot.kind === 'fill') || this.held.some(x => x.under)
+    const mul = d?.do === 'ink' && this.low(d.slot) || this.held.some(x => x.under)
     this.live.classList.toggle('under', mul)
     if (d?.do === 'ink') this.drawInk(d.slot, d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead), d.trace)
     else if (d?.do === 'rub') { const g = this.pen2d(); g.beginPath(); g.arc(...d.at, this.wide(d.slot) / 2, 0, 7); g.lineWidth = 1.2 / this.cam.z; g.strokeStyle = 'rgba(60,70,80,.7)'; g.fillStyle = 'rgba(255,255,255,.5)'; g.fill(); g.stroke() }
@@ -323,7 +326,7 @@ export class Ink implements Deck {
     this.live.getContext('2d')!.globalAlpha = 1
   }
 
-  private drawInk(s: Slot, pts: XY[], tr?: Trace) {
+  private drawInk(s: Drawn, pts: XY[], tr?: Trace) {
     const c = this.pen2d(), org = pts[0]
     c.translate(...org)
     c.globalAlpha = s.alpha; c.fillStyle = c.strokeStyle = s.color; c.beginPath()
@@ -343,7 +346,7 @@ export class Ink implements Deck {
   }
 
   /** a, b: scene points; up: the angle of the paper the shape is upright on. */
-  private drawShape(s: Slot, a: XY, b: XY, up = this.cam.a ?? 0) {
+  private drawShape(s: Drawn, a: XY, b: XY, up = this.cam.a ?? 0) {
     const c = this.pen2d(), A = spin(a, up), B = spin(b, up), [x, y, X, Y] = boxOf([A, B])
     c.rotate(-up)
     c.lineWidth = this.wide(s); c.strokeStyle = s.color; c.beginPath()
@@ -515,7 +518,7 @@ export class Ink implements Deck {
 
   // --- the pen ---
 
-  private get slot() { return this.prefs.slots.find(s => s.id === this.prefs.tool)! }
+  private get slot(): Drawn { return { ...this.prefs.slots.find(s => s.id === this.prefs.tool)!, color: this.prefs.color } }
 
   private start(p: Press) {
     this.glideV = null
@@ -610,14 +613,15 @@ export class Ink implements Deck {
   private shapeLine(s: Shape) { return dense(s.pts, 1.5 / this.cam.z) }
 
   private keepInk(d: Extract<Doing, { do: 'ink' }>) {
-    const s = d.slot, pts = d.shape ? this.shapeLine(d.shape) : d.trace.line(), z = this.cam.z, o = { color: s.color, width: this.wide(s), alpha: s.alpha, px: s.px ? s.width : undefined }
+    const s = d.slot, pts = d.shape ? this.shapeLine(d.shape) : d.trace.line(), z = this.cam.z, o = { color: s.color, width: this.wide(s), alpha: s.alpha, px: s.px ? s.width : undefined, low: s.kind === 'marker' }
     if (s.kind === 'fill' && pts.length < 3) return
     const fat = d.shape ? pts.map(() => .6) : d.trace.widths(pts.length)
     const e = s.kind === 'fill' ? area(this.like, pts, o, z) : stroke(this.like, pts, o, z, s.kind === 'nib' ? fat : undefined)
-    const low = s.kind === 'marker' || s.kind === 'fill'
-    this.insert([e], low ? under(this.scene.els, grow(boxOfEl(e), s.kind === 'fill' ? 0 : this.wide(s) / 2)) : undefined)
+    const low = this.low(s)
+    this.insert([e], low ? under(this.scene.els, grow(boxOfEl(e), s.kind === 'fill' ? 0 : this.wide(s) / 2), s.kind === 'fill' ? FILL : MARKER) : undefined)
     const draw = () => { const was = this.doing; (this as any).doing = d.shape ? d : undefined; this.drawInk(s, pts, d.trace); this.doing = was }
     this.hold({ box: grow(boxOfEl(e), this.wide(s) / 2), ids: [e.id], draw, under: low })
+    this.drew(s.color)
   }
 
   /** New elements, at a place in the pile (on top). */
@@ -626,7 +630,7 @@ export class Ink implements Deck {
     this.scene.change(els => { const i = above ? els.findIndex(e => e.id === above) : -1; return i < 0 ? [...els, ...add] : [...els.slice(0, i), ...add, ...els.slice(i)] })
   }
 
-  private keepShape(s: Slot, a: XY, b: XY) {
+  private keepShape(s: Drawn, a: XY, b: XY) {
     if (dist(a, b) * this.cam.z < 6) return
     const up = this.cam.a ?? 0, box = boxOf([spin(a, up), spin(b, up)]), w = box[2] - box[0], H = box[3] - box[1], mid = spin(middle(box), -up), wide = this.wide(s)
     const base = { strokeColor: s.color, strokeWidth: wide, roughness: 0, strokeStyle: 'solid', fillStyle: 'solid', backgroundColor: 'transparent' }
@@ -637,6 +641,7 @@ export class Ink implements Deck {
       .map(e => ({ ...e, ...(line ? {} : { angle: full(-up) }), ...(s.px ? { customData: { ink: { px: s.width } } } : {}) }))
     this.insert(els)
     this.hold({ box: grow(boxOf([a, b, ...(line ? [] : [mid, spin([box[0], box[3]], -up), spin([box[2], box[1]], -up)])]), wide + 12), ids: els.map(e => e.id), draw: () => this.drawShape(s, a, b, up) })
+    this.drew(s.color)
   }
 
   // --- the rubber ---
@@ -773,7 +778,7 @@ export class Ink implements Deck {
   /** Lines thicker or thinner. */
   private weigh(k: number) {
     this.restyle(e => e.type === 'image' || e.type === 'text' ? {}
-      : { strokeWidth: e.strokeWidth * k, ...(pxOf(e) ? { customData: { ...e.customData, ink: { px: Math.round(pxOf(e)! * k * 100) / 100 } } } : {}) })
+      : { strokeWidth: e.strokeWidth * k, ...(pxOf(e) ? { customData: { ...e.customData, ink: { ...e.customData.ink, px: Math.round(pxOf(e)! * k * 100) / 100 } } } : {}) })
   }
   /** Colour or weight of what is selected. */
   private restyle(f: (e: any) => any) {
@@ -788,13 +793,13 @@ export class Ink implements Deck {
     this.bar.draw()
     const els = this.chosen(), n = els.length, one = n === 1 && els[0].type === 'image' ? els[0] : undefined, row = (...k: any[]) => h('div', { cls: 'ink-row' }, ...k)
     const grouped = n > 1 && els.every(e => e.groupIds?.length && e.groupIds.at(-1) === els[0].groupIds.at(-1)), lined = els.some(e => e.type !== 'image' && e.type !== 'text')
-    const colours = [...new Set([...this.prefs.slots.map(s => s.color).filter(Boolean), '#5a6edc', '#71c047', '#f45e58'])].slice(0, 9)
+    const colours = [...new Set([this.prefs.color, ...this.prefs.near, ...this.prefs.last, '#5a6edc', '#71c047', '#f45e58'])].slice(0, 9)
     this.strip.replaceChildren(...(this.crop ? [row(button('check', 'Done', () => this.endCrop()), button('restore', 'The whole picture', () => { this.crop!.k = { ...this.crop!.k, keep: [...this.crop!.k.full] }; this.want('live') }))]
       : !n ? [] : [
         row(button('copy', 'Duplicate', () => this.twice()), button('front', 'To the front', () => this.pile(true)), button('back', 'To the back', () => this.pile(false)),
           n > 1 && button(grouped ? 'ungroup' : 'group', grouped ? 'Ungroup' : 'Group', () => this.join(!grouped)),
           lined && button('minus', 'Thinner', () => this.weigh(1 / 1.25)), lined && button('plus', 'Thicker', () => this.weigh(1.25)), button('bin', 'Delete', () => this.bin())),
-        ...(one ? this.photoTools(one) : [h('div', { cls: 'ink-sws' }, ...colours.map(c => h('button', { cls: 'ink-sw', type: 'button', title: c, style: `background:${c}`, onclick: () => this.tint(c) })))])]))
+        ...(one ? this.photoTools(one) : [h('div', { cls: 'ink-sws' }, ...colours.map(c => h('button', { cls: 'ink-sw', type: 'button', title: c, onclick: () => this.tint(c) }, chip(c))))])]))
     this.strip.classList.toggle('on', n > 0)
     this.placeStrip()
   }
@@ -849,7 +854,7 @@ export class Ink implements Deck {
     if (was && text === (was.originalText ?? was.text)) return
     const [e] = make(this.home.convert, [{ type: 'text', x: this.textAt[0], y: this.textAt[1], text, fontSize: +t.dataset.size!, fontFamily: +t.dataset.family!, strokeColor: t.dataset.color }])
     const half = spin([e.width / 2, e.height / 2], this.textUp), place = { x: this.textAt[0] + half[0] - e.width / 2, y: this.textAt[1] + half[1] - e.height / 2, angle: full(this.textUp) }
-    if (!was) this.insert([{ ...e, ...place }])
+    if (!was) { this.insert([{ ...e, ...place }]); this.drew(t.dataset.color!) }
     else { const now = bump(was, { ...place, text: e.text, originalText: e.originalText, width: e.width, height: e.height, ...('rawText' in was ? { rawText: text } : {}) }); this.scene.change(els => els.map(x => x.id === was.id ? now : x)) }
   }
 
@@ -965,7 +970,7 @@ export class Ink implements Deck {
 
   // --- colour from the drawing ---
 
-  dropper() { this.card = ''; this.bar.draw(); this.say('Touch the colour you want'); this.dropping = c => this.tune(this.prefs.tool, { color: c }) }
+  dropper() { this.card = ''; this.bar.draw(); this.say('Touch the colour you want'); this.dropping = c => this.colour(c) }
 
   /** A stroke's own colour if there is one under the pen, else what is on the screen. */
   private sample(at: XY) {
@@ -998,11 +1003,24 @@ export class Ink implements Deck {
 
   // --- the bar ---
 
-  pick(id: string) { this.prefs.tool = id; this.card = ''; if (this.prefs.slots.find(s => s.id === id)?.kind !== 'select' && this.sel.size) this.sel.clear(); this.save(); this.ui(); this.want('live') }
+  pick(id: string) { if (COLOURED.includes(this.slot.kind)) this.drawing = this.prefs.tool; this.prefs.tool = id; this.card = ''; if (this.prefs.slots.find(s => s.id === id)?.kind !== 'select' && this.sel.size) this.sel.clear(); this.save(); this.ui(); this.want('live') }
   set(p: Partial<Prefs>) { Object.assign(this.prefs, p); this.hand.fingers = this.prefs.fingers; this.hand.twist = this.prefs.turn; this.save(); this.ui(); this.want('sheet') }
   tune(id: string, s: Partial<Slot>) {
-    const c = s.color, mine = this.prefs.mine
-    this.set({ slots: this.prefs.slots.map(x => x.id === id ? { ...x, ...s } : x), ...(c && !PALETTES.flat().includes(c) ? { mine: [c, ...mine.filter(x => x !== c)].slice(0, 16) } : {}) })
+    this.set({ slots: this.prefs.slots.map(x => x.id === id ? { ...x, ...s } : x) })
+  }
+  /** The colour from now on, and of what is selected. Taken with the rubber or the lasso in hand: back to the tool that drew last. */
+  colour(c: string) {
+    const mine = this.prefs.mine, now = this.slot
+    this.prefs.color = c
+    if (!PALETTES.flat().includes(c)) this.prefs.mine = [c, ...mine.filter(x => x !== c)].slice(0, 16)
+    if (this.sel.size) this.tint(c)
+    else if (!COLOURED.includes(now.kind)) this.prefs.tool = this.drawing
+    this.save(); this.ui(); this.want('live')
+  }
+  private drawing = 'pen'
+  private drew(c: string) {
+    if (this.prefs.last[0] === c && this.prefs.near.includes(c)) return
+    Object.assign(this.prefs, drew(this.prefs, c)); this.save(); this.bar.draw()
   }
   show(card: string) { this.card = card; this.bar.draw() }
   setPaper(c: string) { this.home.api.updateScene({ appState: { viewBackgroundColor: c }, captureUpdate: 'IMMEDIATELY' }); this.paper = c; this.want('sheet'); this.bar.draw() }
@@ -1057,6 +1075,8 @@ export class Ink implements Deck {
     if ((k === 'delete' || k === 'backspace') && this.sel.size) { this.bin(); return stop() }
     if (k === 'escape') { if (this.card) this.show(''); else if (this.crop) this.endCrop(); else if (this.sel.size) this.select([]); else return; return stop() }
     if (k === '[' || k === ']') { const i = s.sizes.findIndex(w => w >= s.width), to = s.sizes[Math.max(0, Math.min(s.sizes.length - 1, i + (k === ']' ? 1 : -1)))]; if (to) this.tune(s.id, { width: to }); return stop() }
+    if (k === 'c') { this.show(this.card === 'colour' ? '' : 'colour'); return stop() }
+    if (k === 'i') { this.dropper(); return stop() }
     if (slots[k]) { this.pick(slots[k]); return stop() }
   }
 }

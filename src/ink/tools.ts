@@ -9,7 +9,6 @@ export interface Slot {
   id: string
   kind: Kind
   name: string
-  color: string
   /** Scene units, or screen px if `px`. */
   width: number
   /** Lines keep their width on the screen, whatever the zoom. */
@@ -21,18 +20,22 @@ export interface Slot {
   /** Rubber: takes whole strokes. */
   whole?: boolean
 }
+/** A tool in the colour it draws with now. */
+export type Drawn = Slot & { color: string }
+/** Kinds that take the colour. */
+export const COLOURED: Kind[] = ['pen', 'nib', 'marker', 'fill', 'shape', 'text']
 
 const INK = '#474444'
 export const SLOTS: Slot[] = [
-  { id: 'pen', kind: 'pen', name: 'Pen', color: INK, width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3] },
-  { id: 'nib', kind: 'nib', name: 'Fountain pen', color: INK, width: 3, alpha: 1, sizes: [2, 3, 5, 10] },
-  { id: 'marker', kind: 'marker', name: 'Marker', color: '#bb3e45', width: 8, alpha: .33, sizes: [3.6, 8, 27, 100] },
-  { id: 'light', kind: 'marker', name: 'Highlighter', color: '#ffce2b', width: 20, alpha: .5, sizes: [10, 20, 30, 40] },
-  { id: 'fill', kind: 'fill', name: 'Fill', color: '#f3ba38', width: 1, alpha: .5, sizes: [] },
-  { id: 'rubber', kind: 'rubber', name: 'Eraser', color: '', width: 9, alpha: 1, sizes: [3.6, 9, 40, 50] },
-  { id: 'select', kind: 'select', name: 'Select', color: '', width: 0, alpha: 1, sizes: [] },
-  { id: 'shape', kind: 'shape', name: 'Shapes', color: INK, width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3], shape: 'arrow' },
-  { id: 'text', kind: 'text', name: 'Text', color: INK, width: 20, alpha: 1, sizes: [12, 16, 20, 28] },
+  { id: 'pen', kind: 'pen', name: 'Pen', width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3] },
+  { id: 'nib', kind: 'nib', name: 'Fountain pen', width: 3, alpha: 1, sizes: [2, 3, 5, 10] },
+  { id: 'marker', kind: 'marker', name: 'Marker', width: 8, alpha: .33, sizes: [3.6, 8, 27, 100] },
+  { id: 'light', kind: 'marker', name: 'Highlighter', width: 20, alpha: .5, sizes: [10, 20, 30, 40] },
+  { id: 'fill', kind: 'fill', name: 'Fill', width: 1, alpha: .5, sizes: [] },
+  { id: 'rubber', kind: 'rubber', name: 'Eraser', width: 9, alpha: 1, sizes: [3.6, 9, 40, 50] },
+  { id: 'select', kind: 'select', name: 'Select', width: 0, alpha: 1, sizes: [] },
+  { id: 'shape', kind: 'shape', name: 'Shapes', width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3], shape: 'arrow' },
+  { id: 'text', kind: 'text', name: 'Text', width: 20, alpha: 1, sizes: [12, 16, 20, 28] },
 ]
 
 export const PALETTES: string[][] = [
@@ -47,6 +50,13 @@ export type Edge = 'left' | 'right' | 'top' | 'bottom'
 export interface Prefs {
   slots: Slot[]
   tool: string
+  /** What every tool draws with. */
+  color: string
+  /** Four colours beside it on the bar, each staying in its place; the colours drawn with last, newest first. */
+  near: string[]
+  last: string[]
+  /** Fills and markers go under the lines, as in Concepts' own layers; else all stacks as it is drawn. */
+  sorted: boolean
   edge: Edge
   grid: Grid
   snap: boolean
@@ -60,15 +70,27 @@ export interface Prefs {
   /** Which defaults they were saved with. */
   v?: number
 }
-export const PREFS: Prefs = { slots: SLOTS, tool: 'pen', edge: 'left', grid: { kind: 'squares', size: 20 }, snap: false, fingers: false,
-  tapUndo: true, turn: true, mine: [], v: 3 }
+export const PREFS: Prefs = { slots: SLOTS, tool: 'pen', color: INK, near: [INK, '#bb3e45', '#6dc1b3', '#ffce2b'], last: [INK], sorted: true, edge: 'left', grid: { kind: 'squares', size: 20 }, snap: false, fingers: false,
+  tapUndo: true, turn: true, mine: [], v: 4 }
 
 /** Saved preferences over the ones to start with: tools added since are there too. */
 export function prefs(saved: Partial<Prefs> | null | undefined): Prefs {
   // lines did not keep their width at first; weights nobody changed give way
   const first: Record<string, number[]> = { pen: [.5, 1], shape: [1, 1.5] }, old = (saved?.v ?? 1) < 3
   const slots = SLOTS.map(s => { let t = saved?.slots?.find(x => x.id === s.id); if (t && old && first[s.id]) t = { ...t, sizes: s.sizes, width: first[s.id].includes(t.width) ? s.width : t.width }; return { ...s, ...t, kind: s.kind, name: s.name, sizes: t?.sizes?.length ? t.sizes : s.sizes } })
-  return { ...PREFS, ...saved, slots, grid: { ...PREFS.grid, ...saved?.grid }, mine: saved?.mine ?? [], v: PREFS.v }
+  // each tool had a colour of its own
+  const own = (id: string) => (saved?.slots?.find(x => x.id === id) as Partial<Drawn> | undefined)?.color
+  const color = saved?.color ?? own('pen') ?? INK, near = saved?.near ?? [...new Set([color, ...['nib', 'marker', 'light', 'fill'].map(own).filter(c => c), ...PREFS.near] as string[])].slice(0, 4)
+  for (const s of slots) delete (s as Partial<Drawn>).color
+  return { ...PREFS, ...saved, slots, color, near, last: saved?.last ?? [color], grid: { ...PREFS.grid, ...saved?.grid }, mine: saved?.mine ?? [], v: PREFS.v }
+}
+
+/** Drawn with c: it takes the place of the one not used for longest, unless it is there already. */
+export function drew(p: Pick<Prefs, 'near' | 'last'>, c: string): Pick<Prefs, 'near' | 'last'> {
+  const last = [c, ...p.last.filter(x => x !== c)].slice(0, 12)
+  if (p.near.includes(c)) return { near: p.near, last }
+  const age = p.near.map(x => p.last.includes(x) ? p.last.indexOf(x) : 99), old = age.indexOf(Math.max(...age))
+  return { near: p.near.map((x, i) => i === old ? c : x), last }
 }
 
 /** 0 .. 1 along a slider and the width there: finer for small ones. */

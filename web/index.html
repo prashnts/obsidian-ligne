@@ -6,9 +6,14 @@
   <link rel="stylesheet" href="excalidraw.css">
   <link rel="stylesheet" href="styles.css">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <!-- it has a dark bar of its own; a browser's dark mode would change the colours one picks from -->
+  <meta name="color-scheme" content="light dark">
+  <meta name="darkreader-lock">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <style>html, body, #app { margin: 0; height: 100%; } body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }</style>
+  <style>html, body, #app { margin: 0; height: 100%; } body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+    #app { color-scheme: light; background: #fff; }
+    @media (prefers-color-scheme: dark) { .ink:not(.dark) { --bg: #25282d; --fg: #d9dde1; --line: #3d434a; --soft: #97a1aa; --on: #3a4270; --accent: #a5b0f2; } }</style>
   <script>window.EXCALIDRAW_ASSET_PATH = new URL('.', location.href).href</script>
 </head>
 <body><div id="app"></div><script type="module" src="app.js"></script></body>

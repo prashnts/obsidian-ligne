@@ -50,8 +50,10 @@ with sync_playwright() as pw:
     r = run("const r = document.querySelector('.ink-bar [data-id=marker]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
     tap(r); check('a tap on the bar picks the tool', run(door + 'return door.ink.prefs.tool'), 'marker')
     tap(r); check('a second tap opens its card', run(door + 'return door.ink.card'), 'marker'); shot('card')
+    tap(run("const r = document.querySelector('.ink-colour').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]"))
+    check('the colour button opens its card', run(door + 'return door.ink.card'), 'colour'); shot('colours')
     s = run("const r = document.querySelector('.ink-card .ink-sw').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
-    tap(s); check('a tap on a colour takes it', run(door + "return door.ink.prefs.slots.find(s => s.id === 'marker').color"), run("return document.querySelector('.ink-card .ink-sw').title"))
+    tap(s); check('a tap on a colour takes it, the tool stays', run(door + "return [door.ink.prefs.color, door.ink.prefs.tool]"), run("return [document.querySelector('.ink-card .ink-sw').title, 'marker']"))
     run(door + "door.ink.show('')")
     # the layer closed and never used: a real pen on Excalidraw's canvas opens it, its stroke is kept
     run(door + "door.ink.pick('pen'); door.ink.leave(); localStorage.removeItem('ligne-ink-open'); await new Promise(r => setTimeout(r, 500))")

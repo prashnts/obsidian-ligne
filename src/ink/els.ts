@@ -19,8 +19,8 @@ export const blank = (like: any = {}) => ({ angle: 0, strokeColor: '#1e1e1e', ba
   ...like, groupIds: [], boundElements: null, index: null, id: newId(), seed: nonce(), version: 1, versionNonce: nonce(),
   isDeleted: false, updated: Date.now() })
 
-/** width: scene units; px: the line keeps this width on the screen. */
-export interface Look { color: string, width: number, alpha: number, px?: number }
+/** width: scene units; px: the line keeps this width on the screen; low: a marker's, it goes under lines. */
+export interface Look { color: string, width: number, alpha: number, px?: number, low?: boolean }
 
 const placed = (pts: XY[]) => {
   const [x, y] = pts[0], b = boxOf(pts)
@@ -35,7 +35,7 @@ export function stroke(like: any, pts: readonly XY[], o: Look, z: number, fat?: 
   const at = placed(p)
   at.points = rounded(at.points, z)
   return { ...blank(like), type: 'freedraw', ...at, strokeColor: o.color, opacity: Math.round(o.alpha * 100), simulatePressure: false,
-    lastCommittedPoint: null, ...(o.px ? { customData: { ink: { px: o.px } } } : {}),
+    lastCommittedPoint: null, ...(o.px || o.low ? { customData: { ink: { ...(o.px ? { px: o.px } : {}), ...(o.low ? { low: true } : {}) } } } : {}),
     ...(fat && p.length === fat.length ? { strokeWidth: nib(o.width), pressures: nibPressures(fat) }
       : { strokeWidth: o.width / WIRE, pressures: p.map(() => FLAT), strokeOptions: { variability: 'constant', streamline: 0 } }) }
 }
@@ -49,15 +49,17 @@ export function area(like: any, pts: readonly XY[], o: Look, z: number): any {
 }
 
 const filled = (e: any) => e.backgroundColor && e.backgroundColor !== 'transparent'
-/** Where a marker goes that belongs under the ink: above pictures, fills and other markers it lies on,
- *  under the pen strokes and writing over them. */
-export function under(els: readonly any[], box: Box): number {
+/** Pictures lie lowest, then fills, then markers, then lines and writing: Concepts' own layers. */
+export const FILL = 1, MARKER = 2
+const layer = (e: any) => e.type === 'image' ? 0 : filled(e) ? FILL : isInk(e) && (e.customData?.ink?.low || e.opacity < 100) ? MARKER : 3
+/** Where a fill or a marker goes: on what it lies on of its own layer and lower ones, under the rest. */
+export function under(els: readonly any[], box: Box, mine = MARKER): number {
   let at = els.length, found = false
   for (let i = els.length - 1; i >= 0; i--) {
     const e = els[i]
     if (e.isDeleted || !meet(boxOfEl(e), box)) continue
     found = true
-    if (e.type === 'image' || filled(e) || isInk(e) && e.opacity < 100) return i + 1
+    if (layer(e) <= mine) return i + 1
     at = i
   }
   return found ? at : els.length

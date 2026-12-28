@@ -2,19 +2,20 @@
 // state on every change.
 import { svg, type Icon } from './icons.ts'
 import { GRIDS, type GridKind } from './paper.ts'
-import { PALETTES, PAPERS, SHAPES, fromSlider, toSlider, type Edge, type Kind, type Prefs, type Slot } from './tools.ts'
+import { COLOURED, PALETTES, PAPERS, SHAPES, fromSlider, toSlider, type Edge, type Kind, type Prefs, type Slot } from './tools.ts'
 
 /** What the bar can ask for. */
 export interface Deck {
   prefs: Prefs
   zoom: number
   paper: string
-  /** The open card: a tool's id, 'paper', or none. */
+  /** The open card: a tool's id, 'colour', 'paper', or none. */
   card: string
   ruler: boolean
   pick(id: string): void
   set(p: Partial<Prefs>): void
   tune(id: string, s: Partial<Slot>): void
+  colour(c: string): void
   show(card: string): void
   undo(): void
   redo(): void
@@ -44,13 +45,18 @@ export function h(tag: string, o: Record<string, any> = {}, ...kids: Kid[]): HTM
 const ICON: Record<string, Icon> = { pen: 'pen', nib: 'nib', marker: 'marker', light: 'light', fill: 'fill', rubber: 'rubber', select: 'select', text: 'text' }
 const GRID_ICON: Record<GridKind, Icon> = { none: 'none', squares: 'grid', dots: 'dots', graph: 'grid', lines: 'lines', iso: 'iso' }
 const num = (w: number) => w < 10 ? String(Math.round(w * 10) / 10).replace(/^0/, '') : String(Math.round(w))
-/** Tools that have a colour, a width, an opacity. */
-const COLOURED: Kind[] = ['pen', 'nib', 'marker', 'fill', 'shape', 'text'], WIDE: Kind[] = ['pen', 'nib', 'marker', 'rubber', 'shape', 'text']
+/** Tools that have a width, an opacity. */
+const WIDE: Kind[] = ['pen', 'nib', 'marker', 'rubber', 'shape', 'text']
 const CLEAR: Kind[] = ['pen', 'marker', 'fill']
 
 // title, not aria-label: Obsidian makes tooltips of those, which stay when the button goes
 export const button = (icon: Icon, title: string, click: (e: Event) => void, on = false, extra: Kid = undefined) =>
   h('button', { cls: 'ink-btn' + (on ? ' on' : ''), type: 'button', title, 'aria-pressed': String(on), onclick: click, html: svg(icon) }, extra)
+
+/** A colour to look at. A picture, not a background: dark-mode extensions repaint backgrounds, and then the
+ *  colour shown is not the one drawn with. */
+export const chip = (c: string, style?: string) => h('img', { cls: 'ink-chip', alt: '', draggable: 'false', style,
+  src: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${c}"/></svg>`) })
 
 const label = (t: string) => h('div', { cls: 'ink-label' }, t)
 
@@ -68,13 +74,16 @@ export class Bar {
   draw() {
     const d = this.deck, p = d.prefs
     this.el.className = 'ink-bar ' + p.edge
-    this.el.replaceChildren(this.grip(), ...p.slots.map(s => this.slot(s)), button('image', 'Picture', () => d.image()), h('i'),
+    this.el.replaceChildren(this.grip(), ...p.slots.filter(s => COLOURED.includes(s.kind)).map(s => this.slot(s)), h('i'), ...this.colour(), h('i'),
+      ...p.slots.filter(s => !COLOURED.includes(s.kind)).map(s => this.slot(s)), button('image', 'Picture', () => d.image()), h('i'),
       button('undo', 'Undo', () => d.undo()), button('redo', 'Redo', () => d.redo()), h('i'),
       button('grid', 'Paper, grid, ruler', () => d.show(d.card === 'paper' ? '' : 'paper'), d.card === 'paper'),
       button('leave', 'Excalidraw\'s own tools', () => d.leave()))
+    // all of it in sight on a low screen
+    if (p.edge === 'left' || p.edge === 'right') this.el.classList.toggle('tight', this.el.scrollHeight > this.el.clientHeight + 1)
     const s = p.slots.find(x => x.id === d.card)
     this.card.className = 'ink-card ' + p.edge + (d.card ? ' on' : '')
-    this.card.replaceChildren(...(d.card === 'paper' ? this.paper() : s ? this.tool(s) : []).filter(k => k) as Node[])
+    this.card.replaceChildren(...(d.card === 'paper' ? this.paper() : d.card === 'colour' ? this.colours() : s ? this.tool(s) : []).filter(k => k) as Node[])
     this.place()
   }
 
@@ -111,12 +120,22 @@ export class Bar {
   }
 
   private slot(s: Slot) {
-    const d = this.deck, on = d.prefs.tool === s.id, ink = COLOURED.includes(s.kind)
+    const d = this.deck, on = d.prefs.tool === s.id
     const b = button(s.kind === 'shape' ? s.shape! : ICON[s.id], s.name, () => on ? d.show(d.card === s.id ? '' : s.id) : d.pick(s.id), on,
       WIDE.includes(s.kind) && h('span', { cls: 'ink-num' }, num(s.width)))
     b.dataset.id = s.id
-    if (ink) b.prepend(h('span', { cls: 'ink-dot', style: `background:${s.color}` }))
     return b
+  }
+
+  /** The colour all tools draw with (its card: every other), and four to go back to. */
+  private colour() {
+    const d = this.deck, p = d.prefs, on = d.card === 'colour'
+    const b = h('button', { cls: 'ink-btn ink-colour' + (on ? ' on' : ''), type: 'button', title: 'Colour', onclick: () => d.show(on ? '' : 'colour') }, chip(p.color))
+    b.dataset.id = 'colour'
+    return [b, h('div', { cls: 'ink-near' }, ...p.near.map(c => this.swatch(c)))]
+  }
+  private swatch(c: string, now = this.deck.prefs.color, set = (x: string) => this.deck.colour(x)) {
+    return h('button', { cls: 'ink-sw' + (c === now ? ' on' : ''), type: 'button', title: c, onclick: () => set(c) }, chip(c))
   }
 
   private range(value: number, show: string, input: (v: number) => string, done: (v: number) => void) {
@@ -135,7 +154,7 @@ export class Bar {
         // tap: that weight; held: it becomes the current one
         let t: any
         const b = h('button', { cls: 'ink-size' + (w === s.width ? ' on' : ''), type: 'button', title: `${num(w)} (hold: keep ${num(s.width)} here)` },
-          s.kind !== 'text' && h('span', { style: `height:${Math.min(16, Math.max(1, w))}px;background:${s.color || 'currentColor'};opacity:${s.alpha}` }), num(w))
+          s.kind !== 'text' && (COLOURED.includes(s.kind) ? chip(d.prefs.color, `height:${Math.min(16, Math.max(1, w))}px;opacity:${s.alpha}`) : h('span', { style: `height:${Math.min(16, w)}px` })), num(w))
         b.onpointerdown = () => { t = setTimeout(() => { t = 0; set({ sizes: s.sizes.map((x, k) => k === i ? s.width : x) }) }, 500) }
         b.onclick = () => { if (t) { clearTimeout(t); set({ width: w }) } }
         return b
@@ -146,17 +165,16 @@ export class Bar {
     if (CLEAR.includes(s.kind)) out.push(label('opacity'), this.range(s.alpha, Math.round(s.alpha * 100) + '%', v => Math.round(v * 100) + '%',
       v => set({ alpha: Math.max(.05, Math.round(v * 100) / 100) })))
     if (s.kind === 'rubber') out.push(this.toggle('whole strokes', !!s.whole, v => set({ whole: v })))
-    if (COLOURED.includes(s.kind)) out.push(...this.colours(s.color, c => set({ color: c })))
+    if (s.kind === 'marker' || s.kind === 'fill') out.push(this.toggle('goes under the lines', d.prefs.sorted, v => d.set({ sorted: v })))
     if (s.kind === 'select') out.push(h('p', {}, 'Circle things, or tap one. A finger held on something takes it up with any tool.'))
     return out
   }
 
-  /** Palettes, colours used lately, the dropper and the system's picker. */
-  colours(now: string, set: (c: string) => void): Kid[] {
-    const d = this.deck, sw = (c: string) => h('button', { cls: 'ink-sw' + (c === now ? ' on' : ''), type: 'button', title: c, style: `background:${c}`, onclick: () => set(c) })
-    const own = h('input', { type: 'color', value: now, title: 'Any colour' }) as HTMLInputElement
-    own.onchange = () => set(own.value)
-    return [label('colour'), h('div', { cls: 'ink-sws' }, ...PALETTES.flat().map(sw), ...d.prefs.mine.map(sw)),
+  /** Palettes, colours of their own, the dropper and the system's picker. */
+  private colours(): Kid[] {
+    const d = this.deck, now = d.prefs.color, own = h('input', { type: 'color', value: now, title: 'Any colour' }) as HTMLInputElement
+    own.onchange = () => d.colour(own.value)
+    return [h('b', {}, 'Colour'), h('div', { cls: 'ink-sws' }, ...PALETTES.flat().map(c => this.swatch(c)), ...d.prefs.mine.map(c => this.swatch(c))),
       h('div', { cls: 'ink-row' }, button('dropper', 'Take a colour from the drawing', () => d.dropper()), own, h('span', { cls: 'ink-val' }, now))]
   }
 
@@ -166,7 +184,7 @@ export class Bar {
 
   private paper(): Kid[] {
     const d = this.deck, p = d.prefs, g = p.grid
-    return [h('b', {}, 'Paper'), h('div', { cls: 'ink-sws' }, ...PAPERS.map(c => h('button', { cls: 'ink-sw' + (c === d.paper ? ' on' : ''), type: 'button', title: c, style: `background:${c}`, onclick: () => d.setPaper(c) }))),
+    return [h('b', {}, 'Paper'), h('div', { cls: 'ink-sws' }, ...PAPERS.map(c => this.swatch(c, d.paper, x => d.setPaper(x)))),
       label('grid'), h('div', { cls: 'ink-row' }, ...GRIDS.map(k => button(GRID_ICON[k], k, () => d.set({ grid: { ...g, kind: k } }), g.kind === k, k === 'graph' && h('span', { cls: 'ink-num' }, '5')))),
       g.kind !== 'none' && h('div', { cls: 'ink-row' }, ...[10, 20, 40, 80].map(n => h('button', { cls: 'ink-size' + (g.size === n ? ' on' : ''), type: 'button', onclick: () => d.set({ grid: { ...g, size: n } }) }, String(n)))),
       this.toggle('snap to it', p.snap, v => d.set({ snap: v })), this.toggle('ruler', d.ruler, v => d.setRuler(v)),

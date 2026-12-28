@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { XY } from '../core/geom.ts'
-import { area, blank, boxOfAll, caught, copies, isInk, moveAll, moveEl, newId, pick, stroke, swap, together, under, wipe } from './els.ts'
+import { FILL, area, blank, boxOfAll, caught, copies, isInk, moveAll, moveEl, newId, pick, stroke, swap, together, under, wipe } from './els.ts'
 import { boxOfEl, pointsOf } from './marks.ts'
 import { FLAT, WIRE, isWire, widest } from './stroke.ts'
 
@@ -27,6 +27,9 @@ test('a marker goes under the writing, over the picture and older markers', () =
   assert.equal(under([pen, img], [20, 40, 60, 60]), 2)         // the picture hides that ink anyway
   assert.equal(under([far, pen], [20, 40, 60, 60]), 1)
   assert.equal(under([far, pen], [900, 900, 950, 950]), 2)
+  const full = ink([[0, 50], [100, 50]], { low: true })          // a marker at 100 % is still one
+  assert.equal(under([full, pen], [20, 40, 60, 60]), 1)
+  assert.equal(under([img, old, pen], [20, 40, 60, 60], FILL), 1) // a fill: under the markers too
 })
 
 test('the rubber cuts strokes, leaves the rest and what is locked', () => {
