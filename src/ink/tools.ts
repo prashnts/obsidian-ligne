@@ -10,8 +10,10 @@ export interface Slot {
   kind: Kind
   name: string
   color: string
-  /** Scene units. */
+  /** Scene units, or screen px if `px`. */
   width: number
+  /** Lines keep their width on the screen, whatever the zoom. */
+  px?: boolean
   alpha: number
   /** Weights one tap away. */
   sizes: number[]
@@ -22,14 +24,14 @@ export interface Slot {
 
 const INK = '#474444'
 export const SLOTS: Slot[] = [
-  { id: 'pen', kind: 'pen', name: 'Pen', color: INK, width: .5, alpha: 1, sizes: [.3, .5, 1, 1.5] },
+  { id: 'pen', kind: 'pen', name: 'Pen', color: INK, width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3] },
   { id: 'nib', kind: 'nib', name: 'Fountain pen', color: INK, width: 3, alpha: 1, sizes: [2, 3, 5, 10] },
   { id: 'marker', kind: 'marker', name: 'Marker', color: '#bb3e45', width: 8, alpha: .33, sizes: [3.6, 8, 27, 100] },
   { id: 'light', kind: 'marker', name: 'Highlighter', color: '#ffce2b', width: 20, alpha: .5, sizes: [10, 20, 30, 40] },
   { id: 'fill', kind: 'fill', name: 'Fill', color: '#f3ba38', width: 1, alpha: .5, sizes: [] },
   { id: 'rubber', kind: 'rubber', name: 'Eraser', color: '', width: 9, alpha: 1, sizes: [3.6, 9, 40, 50] },
   { id: 'select', kind: 'select', name: 'Select', color: '', width: 0, alpha: 1, sizes: [] },
-  { id: 'shape', kind: 'shape', name: 'Shapes', color: INK, width: 1, alpha: 1, sizes: [.5, 1, 1.5, 2.5], shape: 'arrow' },
+  { id: 'shape', kind: 'shape', name: 'Shapes', color: INK, width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3], shape: 'arrow' },
   { id: 'text', kind: 'text', name: 'Text', color: INK, width: 20, alpha: 1, sizes: [12, 16, 20, 28] },
 ]
 
@@ -51,19 +53,21 @@ export interface Prefs {
   /** Fingers draw; two fingers tapped undo. */
   fingers: boolean
   tapUndo: boolean
+  /** Two fingers turn the paper. */
+  turn: boolean
   /** Colours used lately that are in no palette. */
   mine: string[]
   /** Which defaults they were saved with. */
   v?: number
 }
 export const PREFS: Prefs = { slots: SLOTS, tool: 'pen', edge: 'left', grid: { kind: 'squares', size: 20 }, snap: false, fingers: false,
-  tapUndo: true, mine: [], v: 2 }
+  tapUndo: true, turn: true, mine: [], v: 3 }
 
 /** Saved preferences over the ones to start with: tools added since are there too. */
 export function prefs(saved: Partial<Prefs> | null | undefined): Prefs {
-  // the first defaults were twice too thick: gone where nobody changed them
-  const first: Record<string, number> = { pen: 1, shape: 1.5 }, old = (saved?.v ?? 1) < 2
-  const slots = SLOTS.map(s => { let t = saved?.slots?.find(x => x.id === s.id); if (t && old && first[s.id]) t = { ...t, sizes: s.sizes, width: t.width === first[s.id] ? s.width : t.width }; return { ...s, ...t, kind: s.kind, name: s.name, sizes: t?.sizes?.length ? t.sizes : s.sizes } })
+  // lines did not keep their width at first; weights nobody changed give way
+  const first: Record<string, number[]> = { pen: [.5, 1], shape: [1, 1.5] }, old = (saved?.v ?? 1) < 3
+  const slots = SLOTS.map(s => { let t = saved?.slots?.find(x => x.id === s.id); if (t && old && first[s.id]) t = { ...t, sizes: s.sizes, width: first[s.id].includes(t.width) ? s.width : t.width }; return { ...s, ...t, kind: s.kind, name: s.name, sizes: t?.sizes?.length ? t.sizes : s.sizes } })
   return { ...PREFS, ...saved, slots, grid: { ...PREFS.grid, ...saved?.grid }, mine: saved?.mine ?? [], v: PREFS.v }
 }
 

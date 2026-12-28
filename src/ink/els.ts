@@ -19,7 +19,8 @@ export const blank = (like: any = {}) => ({ angle: 0, strokeColor: '#1e1e1e', ba
   ...like, groupIds: [], boundElements: null, index: null, id: newId(), seed: nonce(), version: 1, versionNonce: nonce(),
   isDeleted: false, updated: Date.now() })
 
-export interface Look { color: string, width: number, alpha: number }
+/** width: scene units; px: the line keeps this width on the screen. */
+export interface Look { color: string, width: number, alpha: number, px?: number }
 
 const placed = (pts: XY[]) => {
   const [x, y] = pts[0], b = boxOf(pts)
@@ -34,7 +35,7 @@ export function stroke(like: any, pts: readonly XY[], o: Look, z: number, fat?: 
   const at = placed(p)
   at.points = rounded(at.points, z)
   return { ...blank(like), type: 'freedraw', ...at, strokeColor: o.color, opacity: Math.round(o.alpha * 100), simulatePressure: false,
-    lastCommittedPoint: null,
+    lastCommittedPoint: null, ...(o.px ? { customData: { ink: { px: o.px } } } : {}),
     ...(fat && p.length === fat.length ? { strokeWidth: nib(o.width), pressures: nibPressures(fat) }
       : { strokeWidth: o.width / WIRE, pressures: p.map(() => FLAT), strokeOptions: { variability: 'constant', streamline: 0 } }) }
 }
@@ -71,7 +72,7 @@ export function wipe(els: readonly any[], a: XY, b: XY, r: number, whole = false
     if (!meet(grow(boxOf(p), reach - r), path)) continue
     const left = cut(p, a, b, reach, e.pressures?.length === p.length ? e.pressures : [])
     if (!left) continue
-    out.set(e.id, whole ? [] : left.filter(k => length(k.pts) > w * .3).map((k, i) => ({ ...e, ...placed(k.pts), angle: 0,
+    out.set(e.id, whole ? [] : left.filter(k => length(k.pts) > w * .3).map((k, i) => bump(e, { ...placed(k.pts), angle: 0,
       pressures: k.v, ...(i ? { id: newId(), index: null, seed: nonce() } : {}) })))
   }
   return out

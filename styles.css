@@ -140,10 +140,14 @@
 .ink-ruler span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 3px 8px; border-radius: 9px; background: var(--bg); color: var(--fg); font-size: 11px; }
 .ink-loupe { position: absolute; left: 0; top: 0; width: 90px; height: 90px; display: none; border-radius: 50%; border: 6px solid; pointer-events: none; box-shadow: 0 2px 10px rgb(0 0 0 / 30%); }
 .ink-loupe.on { display: block; }
+.ink.ink.ink button.ink-view { position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ink.ink.ink button.ink-view.on { opacity: 1; pointer-events: auto; }
+.ink:has(.ink-bar.right) button.ink-view, .ink:has(.ink-bar.top) button.ink-view { right: auto; left: 8px; top: 8px; }
+.ink:has(.ink-bar.top) button.ink-view { top: 52px; }
 .ink-note { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 5px 10px; border-radius: 6px; background: #2b2f36; color: #fff; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .ink-note.on { opacity: 1; }
 .ink textarea.ink-text { position: absolute; z-index: 1; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--accent); outline-offset: 3px; border-radius: 0; background: transparent;
-  box-shadow: none; line-height: 1.25; resize: none; overflow: hidden; white-space: pre; min-height: 0; user-select: text; -webkit-user-select: text; }
+  box-shadow: none; line-height: 1.25; resize: none; transform-origin: 0 0; overflow: hidden; white-space: pre; min-height: 0; user-select: text; -webkit-user-select: text; }
 button.ligne-inkbtn, button.ligne-inkbtn:hover { position: absolute; z-index: 50; right: 12px; bottom: 72px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px;
   border: 1px solid #d3d8dc; background: #fbfbfa; color: #474444; box-shadow: 0 2px 8px rgb(0 0 0 / 15%); cursor: pointer; padding: 0; }
 button.ligne-inkbtn svg { width: 22px; height: 22px; }

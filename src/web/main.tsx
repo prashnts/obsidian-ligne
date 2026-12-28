@@ -25,7 +25,7 @@ createRoot(host).render(
       const w = window as any, svg = (o: any) => exportToSvg(o)
       w.ligne = new Ligne(api, host, convertToExcalidrawElements, undefined, svg)
       w.door?.destroy()
-      w.door = new Door({ api, mount: host, app: host, convert: convertToExcalidrawElements, svg, focused: () => true })
+      w.door = new Door({ api, mount: host, app: host, convert: convertToExcalidrawElements, svg, focused: () => true, first: navigator.maxTouchPoints > 0 })
     }}
     onChange={(elements, state, files) => {
       clearTimeout(timer)

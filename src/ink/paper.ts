@@ -33,13 +33,15 @@ export function drawPaper(c: CanvasRenderingContext2D, w: number, h: number, dpr
   // fine lines fade in as they come far enough apart
   const near = Math.min(1, (step * cam.z / FINEST - 1) * 1.2 + .35), ink = dark(color) ? '255,255,255' : '74,140,184'
   const soft = dark(color) ? .16 : .3
-  const X = (x: number) => Math.round((x + cam.x) * S) + .5, Y = (y: number) => Math.round((y + cam.y) * S) + .5
-  const W = w * dpr, H = h * dpr, thin = Math.max(1, Math.round(dpr / 3))
+  /** A scene point in device px; upright lines lie on whole ones. */
+  const at = (x: number, y: number): XY => { const p = toScreen(cam, [x, y]); return [p[0] * dpr, p[1] * dpr] }
+  const put = (x: number, y: number): XY => { const p = at(x, y); return cam.a ? p : [Math.round(p[0]) + .5, Math.round(p[1]) + .5] }
+  const line = (a: XY, b: XY) => { c.moveTo(...a); c.lineTo(...b) }, e = 2 / S, thin = Math.max(1, Math.round(dpr / 3))
   /** Level or upright lines, every one that `pick` takes. */
   const rows = (a: number, pick: (i: number) => boolean, up = false) => {
     c.beginPath()
-    if (up) for (let i = Math.ceil(x0 / step); i * step <= x1; i++) { if (pick(i)) { c.moveTo(X(i * step), 0); c.lineTo(X(i * step), H) } }
-    else for (let i = Math.ceil(y0 / step); i * step <= y1; i++) if (pick(i)) { c.moveTo(0, Y(i * step)); c.lineTo(W, Y(i * step)) }
+    if (up) { for (let i = Math.ceil(x0 / step); i * step <= x1; i++) if (pick(i)) line(put(i * step, y0 - e), put(i * step, y1 + e)) }
+    else for (let i = Math.ceil(y0 / step); i * step <= y1; i++) if (pick(i)) line(put(x0 - e, i * step), put(x1 + e, i * step))
     c.strokeStyle = `rgba(${ink},${a})`
     c.stroke()
   }
@@ -49,7 +51,7 @@ export function drawPaper(c: CanvasRenderingContext2D, w: number, h: number, dpr
     const u = step * S, r = Math.max(2, 1.35 * dpr)
     if (u < 2 * r) return
     c.beginPath()
-    for (let i = Math.ceil(y0 / step) - 1; (i - 1) * step <= y1; i++) { const y = (i * step + cam.y) * S; c.moveTo((Math.floor(x0 / step) * step + cam.x) * S, y); c.lineTo(W + u, y) }
+    for (let i = Math.ceil(y0 / step) - 1; (i - 1) * step <= y1; i++) line(at(Math.floor(x0 / step) * step, i * step), at(x1 + step, i * step))
     c.setLineDash([0, u]); c.lineCap = 'round'; c.lineWidth = r
     c.strokeStyle = `rgba(${dark(color) ? '255,255,255' : '90,110,125'},${.45 * near + .1})`
     c.stroke()
@@ -60,14 +62,11 @@ export function drawPaper(c: CanvasRenderingContext2D, w: number, h: number, dpr
     // upright lines and both slopes of 30°, through the same points
     const dx = step * Math.sqrt(3) / 2, slope = Math.tan(Math.PI / 6)
     c.beginPath()
-    for (let i = Math.ceil(x0 / dx); i * dx <= x1; i++) { c.moveTo(X(i * dx), 0); c.lineTo(X(i * dx), H) }
+    for (let i = Math.ceil(x0 / dx); i * dx <= x1; i++) line(put(i * dx, y0 - e), put(i * dx, y1 + e))
     for (const s of [slope, -slope]) {
       // y = s x + k step
       const ks = [y0 - s * x0, y0 - s * x1, y1 - s * x0, y1 - s * x1]
-      for (let k = Math.ceil(Math.min(...ks) / step); k * step <= Math.max(...ks); k++) {
-        const a = toScreen(cam, [x0, s * x0 + k * step]), b = toScreen(cam, [x1, s * x1 + k * step])
-        c.moveTo(a[0] * dpr, a[1] * dpr); c.lineTo(b[0] * dpr, b[1] * dpr)
-      }
+      for (let k = Math.ceil(Math.min(...ks) / step); k * step <= Math.max(...ks); k++) line(at(x0, s * x0 + k * step), at(x1, s * x1 + k * step))
     }
     c.strokeStyle = `rgba(${ink},${soft * near})`
     c.stroke()

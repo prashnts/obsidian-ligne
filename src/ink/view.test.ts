@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { XY } from '../core/geom.ts'
-import { boxOf, fit, join, meet, moved, seen, toScene, toScreen, type Cam } from './view.ts'
+import { boxOf, fit, join, meet, moved, seen, spinBox, toScene, toScreen, upright, type Cam } from './view.ts'
 
 const near = (a: readonly number[], b: readonly number[]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`))
 
@@ -27,4 +27,17 @@ test('fit shows the whole box, centred', () => {
 test('boxes', () => {
   assert.deepEqual(join([0, 0, 1, 1], [5, -1, 6, 0]), [0, -1, 6, 1])
   assert.ok(meet([0, 0, 2, 2], [1, 1, 3, 3]) && !meet([0, 0, 1, 1], [2, 0, 3, 1]))
+})
+
+test('a turned view: there and back, the point under the fingers stays, upright again', () => {
+  const near = (a: readonly number[], b: readonly number[]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ${b}`))
+  const c = moved({ x: 5, y: 7, z: 1.5 }, [100, 80], [130, 60], 2, .7)
+  near(toScene(c, toScreen(c, [17, 9])), [17, 9])
+  near(toScene(c, [130, 60]), toScene({ x: 5, y: 7, z: 1.5 }, [100, 80])); near([c.a!, c.z], [.7, 3])
+  // to the right on the paper is turned clockwise on the screen
+  const [p, q] = [toScreen(c, [0, 0]), toScreen(c, [10, 0])]
+  near([Math.atan2(q[1] - p[1], q[0] - p[0])], [.7])
+  const u = upright(c, 400, 300)
+  near([u.a!], [0]); near(toScene(u, [200, 150]), toScene(c, [200, 150]))
+  const b = spinBox([0, 0, 10, 0], Math.PI / 2); near(b, [0, 0, 0, 10])
 })

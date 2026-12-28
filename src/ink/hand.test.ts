@@ -5,11 +5,11 @@ import { Hand, type Kind } from './hand.ts'
 
 /** A hand on a table: plays touches, writes down what comes out. The view's zoom and offset add up. */
 function table(o: { fingers?: boolean, hold?: boolean, grab?: boolean } = {}) {
-  const log: string[] = [], cam = { x: 0, y: 0, k: 1 }, before = { x: 0, y: 0, k: 1 }
+  const log: string[] = [], cam = { x: 0, y: 0, k: 1, a: 0 }, before = { x: 0, y: 0, k: 1, a: 0 }
   let now = 0, timers: { at: number, f: () => void }[] = []
   const hand = new Hand({
     start: () => log.push('start'), move: () => log.push('move'), end: () => log.push('end'), drop: () => log.push('drop'),
-    camera: (a, b, k) => { cam.x += b[0] - a[0]; cam.y += b[1] - a[1]; cam.k *= k; log.push('camera') },
+    camera: (a, b, k, turn) => { cam.x += b[0] - a[0]; cam.y += b[1] - a[1]; cam.k *= k; cam.a += turn; log.push('camera') },
     glide: v => { if (v) log.push(`glide ${v.map(Math.round)}`); else if (log.at(-1) !== 'still') { log.push('still'); Object.assign(before, cam) } },
     back: () => { Object.assign(cam, before); log.push('back') },
     tap: n => log.push('tap ' + n), hold: () => { log.push('hold'); return !!o.hold }, grab: () => !!o.grab,
@@ -160,4 +160,20 @@ test('a left hand is learned', () => {
   h.down(0, [330, 330], 20000); h.down(1, [180, 520], 20050); h.down(2, [140, 560], 20080)
   for (let i = 1; i < 20; i++) { h.move(0, [330 + i * 4, 330], 20080 + i * 8); h.move(1, [180 + i * 4, 520], 20081 + i * 8); h.move(2, [140 + i * 4, 560], 20082 + i * 8) }
   assert.equal(h.count('camera'), 0)
+})
+
+test('two fingers that twist turn the paper, a crooked pinch does not', () => {
+  const twist = (deg: number, k: number) => {
+    const h = table()
+    h.down(1, [100, 200], 0); h.down(2, [200, 200], 10)
+    for (let i = 1; i <= 30; i++) {
+      const a = deg * Math.PI / 180 * i / 30, r = 50 * (1 + (k - 1) * i / 30)
+      h.move(1, [150 - r * Math.cos(a), 200 - r * Math.sin(a)], 20 + i * 10); h.move(2, [150 + r * Math.cos(a), 200 + r * Math.sin(a)], 21 + i * 10)
+    }
+    return h.cam
+  }
+  const t = twist(60, 1)
+  assert.ok(t.a > .75 && t.a < 1.05, String(t.a)); assert.ok(Math.abs(t.k - 1) < .02)
+  assert.equal(twist(9, 2).a, 0); assert.ok(twist(9, 2).k > 1.6)
+  assert.ok(twist(-60, 2).a < -.7)
 })

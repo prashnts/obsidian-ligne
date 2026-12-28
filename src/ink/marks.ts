@@ -2,7 +2,7 @@
 // text) is drawn the way Excalidraw draws it, from its own SVG export of that one element.
 import type { XY } from '../core/geom.ts'
 import type { Mark } from './raster.ts'
-import { isWire, lineOf, outline, traceLine, traceShape, widest } from './stroke.ts'
+import { isWire, lineOf, outline, pxOf, traceLine, traceShape, widest } from './stroke.ts'
 import { EMPTY, boxOf, grow, join, type Box } from './view.ts'
 
 export interface Source {
@@ -38,7 +38,7 @@ export function inkMark(e: any): Mark {
   let pts: XY[] | undefined
   return {
     id: e.id, box, cost: e.points.length * (wire ? 1 : 3),
-    look: alpha === 1 ? `${e.strokeColor} ${wire ? w : 0}` : '',
+    look: alpha === 1 ? `${e.strokeColor} ${wire ? pxOf(e) ? pxOf(e) + 'px' : w : 0}` : '', wire: wire ? pxOf(e) : undefined,
     ink: { color: e.strokeColor, width: wire ? w : 0, alpha },
     trace(c, ox, oy, skip) {
       pts ??= wire ? lineOf(at) : outline(at)
@@ -92,7 +92,7 @@ class Pictures {
 
 /** Drawing steps read from an SVG that Excalidraw exported: groups, paths, text; what else is in it
  *  (fonts, metadata) is left out. */
-type Step = (c: CanvasRenderingContext2D) => void
+type Step = (c: CanvasRenderingContext2D, wire?: number) => void
 export function steps(svg: SVGSVGElement): Step[] {
   const out: Step[] = []
   const num = (n: Element, k: string, d = 0) => { const v = parseFloat(n.getAttribute(k) ?? ''); return isNaN(v) ? d : v }
@@ -102,7 +102,7 @@ export function steps(svg: SVGSVGElement): Step[] {
     const tag = n.tagName.toLowerCase(), t = (n as SVGGraphicsElement).transform?.baseVal.consolidate()?.matrix
     if (/^(defs|metadata|style|mask|clippath|symbol|title|filter|use|foreignobject)$/.test(tag)) return
     const a = alpha * Math.min(num(n, 'opacity', 1), num(n, 'stroke-opacity', 1), num(n, 'fill-opacity', 1))
-    const step = (f: Step) => out.push(c => { c.save(); if (t) c.transform(t.a, t.b, t.c, t.d, t.e, t.f); c.globalAlpha *= a; f(c); c.restore() })
+    const step = (f: Step) => out.push((c, wire) => { c.save(); if (t) c.transform(t.a, t.b, t.c, t.d, t.e, t.f); c.globalAlpha *= a; f(c, wire); c.restore() })
     if (tag === 'g' || tag === 'a') {
       // the gap an arrow leaves for its label: a mask with a black box in it
       const id = /#([^"')]+)/.exec(n.getAttribute('mask') ?? '')?.[1]
@@ -119,9 +119,9 @@ export function steps(svg: SVGSVGElement): Step[] {
       const dash = (n.getAttribute('stroke-dasharray') ?? '').split(/[ ,]+/).filter(Boolean).map(Number), shift = num(n, 'stroke-dashoffset')
       const rule = up(n, 'fill-rule', 'nonzero') as CanvasFillRule
       const cap = up(n, 'stroke-linecap', 'butt') as CanvasLineCap, bend = up(n, 'stroke-linejoin', 'miter') as CanvasLineJoin
-      step(c => {
+      step((c, wire) => {
         if (fill) { c.fillStyle = fill; c.fill(p, rule) }
-        if (line && w) { c.strokeStyle = line; c.lineWidth = w; c.lineCap = cap; c.lineJoin = bend; c.setLineDash(dash); c.lineDashOffset = shift; c.stroke(p) }
+        if (line && w) { c.strokeStyle = line; c.lineWidth = wire ?? w; c.lineCap = cap; c.lineJoin = bend; c.setLineDash(dash); c.lineDashOffset = shift; c.stroke(p) }
       })
     } else if (tag === 'text') {
       const text = n.textContent ?? '', x = num(n, 'x'), y = num(n, 'y'), fill = n.getAttribute('fill') ?? '#000'
@@ -140,7 +140,7 @@ interface Kept { mark: Mark | null, version: number, e: any, was: any[], label?:
 interface Drawn { play: Step[], dx: number, dy: number, of: string }
 /** What the look of a stroke hangs on: Excalidraw also gives new versions for other reasons. */
 const looks = (e: any) => [e.points, e.pressures, e.x, e.y, e.angle, e.strokeColor, e.strokeWidth, e.opacity, e.simulatePressure,
-  e.strokeOptions?.variability, e.strokeOptions?.streamline]
+  e.strokeOptions?.variability, e.strokeOptions?.streamline, pxOf(e)]
 
 export class Marks {
   readonly pictures = new Pictures()
@@ -218,10 +218,10 @@ export class Marks {
    *  moved keeps the drawing it has. */
   private other(e: any, k: Kept, label?: any): Mark {
     const box = grow(label ? join(boxOfEl(e), boxOfEl(label)) : boxOfEl(e), 3 * (e.strokeWidth ?? 1) + 24)
-    const mark: Mark = { id: e.id, box, look: '', cost: 60, paint: g => {
+    const mark: Mark = { id: e.id, box, look: '', cost: 60, wire: pxOf(e), paint: (g, _, wire) => {
       if (!k.svg) return
       g.translate(e.x + k.svg.dx - box[0], e.y + k.svg.dy - box[1])
-      k.svg.play.forEach(s => s(g))
+      k.svg.play.forEach(s => s(g, wire))
     } }
     const of = JSON.stringify([shape(e), label && { ...shape(label), x: label.x - e.x, y: label.y - e.y }])
     if (k.svg?.of === of) return mark

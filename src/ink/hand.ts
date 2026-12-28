@@ -20,8 +20,8 @@ export interface Out {
   end(p: Press): void
   /** The stroke just begun was none (when fingers draw: a second one came). */
   drop(): void
-  /** The view: what is under `from` goes under `to`, the zoom times k. */
-  camera(from: XY, to: XY, k: number): void
+  /** The view: what is under `from` goes under `to`, the zoom times k, the paper turned by `turn`. */
+  camera(from: XY, to: XY, k: number, turn: number): void
   /** The view was let go at v px/ms (null: standing still). */
   glide(v: XY | null): void
   /** The last movement of the view was none: back to where it began. */
@@ -43,19 +43,23 @@ const UNDO = 400                                   // ms: a pan this young when 
 const TOGETHER = 700                               // ms between two fingers of a pinch
 const PALM = 45                                    // px: contacts of this radius are no finger
 const ZOOM = 10                                    // px two fingers spread before the zoom follows
+const TWIST = .13                                  // radians two fingers turn before the paper follows,
+const TWIST_ZOOMING = .22                          // and while they zoom: a pinch is never quite straight
 const HOLD = 420                                   // ms a finger rests to take something up
 const TAP = 260                                    // ms from the first finger down to the last one up
 const STILL = 10                                   // px a tapping finger may move
 const SIDE = .17                                   // cosine: how wide the palm's side is (80° each way)
 
 interface Touch { id: number, from: XY, at: XY, t: number, wary: boolean, is: 'palm' | 'guest' | 'wait' | 'view' | 'drag' }
-interface View { ids: number[], t: number, c: XY, d: number, zooms: boolean, slack: number, trail: [number, XY][] }
+interface View { ids: number[], t: number, c: XY, d: number, zooms: boolean, angle: number, turns: boolean, slack: number, trail: [number, XY][] }
 
 const mean = (ps: XY[]): XY => [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]
 
 export class Hand {
   /** Fingers draw too (no pen at hand). */
   fingers = false
+  /** Two fingers may turn the paper. */
+  twist = true
   private pen?: { id: number, kind: Kind, at: XY, from: XY, t: number }
   private last = -Infinity                         // when the pen was last on the screen
   private touches = new Map<number, Touch>()
@@ -141,7 +145,7 @@ export class Hand {
         const v = this.view, tap = this.tapped(p.t)
         this.view = undefined
         if (tap) this.out.back()
-        this.out.glide(cancelled || tap || v.zooms || v.slack ? null : this.speed(v, p.t))
+        this.out.glide(cancelled || tap || v.zooms || v.turns || v.slack ? null : this.speed(v, p.t))
       }
     }
     if (this.touches.size) return
@@ -199,8 +203,10 @@ export class Hand {
     const ts = ids.map(i => this.touches.get(i)!).filter(Boolean), c = mean(ts.map(x => x.at))
     for (const x of ts) x.is = 'view'
     if (!this.view) this.out.glide(null)
-    this.view = { ids: ts.map(x => x.id), t, c, d: this.spread(ts, c), zooms: false, slack: 0, trail: this.view?.trail ?? [] }
+    this.view = { ids: ts.map(x => x.id), t, c, d: this.spread(ts, c), zooms: false, angle: this.angle(ts), turns: false, slack: 0, trail: this.view?.trail ?? [] }
   }
+
+  private angle(ts: Touch[]) { return ts.length < 2 ? 0 : Math.atan2(ts[1].at[1] - ts[0].at[1], ts[1].at[0] - ts[0].at[0]) }
 
   private spread(ts: Touch[], c: XY) { return ts.length < 2 ? 0 : 2 * ts.reduce((s, t) => s + dist(t.at, c), 0) / ts.length }
 
@@ -213,7 +219,10 @@ export class Hand {
     if (ts.length > 1 && !v.zooms && Math.abs(d - v.d) > ZOOM) { v.zooms = true; v.d = d }
     const k = v.zooms && v.d > 1 ? d / v.d : 1
     if (v.zooms) v.d = d
-    this.out.camera(v.c, c, k)
+    const angle = this.angle(ts), by = Math.atan2(Math.sin(angle - v.angle), Math.cos(angle - v.angle)), turns = v.turns
+    if (this.twist && ts.length > 1 && Math.abs(by) > (v.zooms ? TWIST_ZOOMING : TWIST)) v.turns = true
+    if (v.turns) v.angle = angle
+    this.out.camera(v.c, c, k, turns ? by : 0)
     v.c = c
     v.trail.push([t, c])
     if (v.trail.length > 12) v.trail.shift()

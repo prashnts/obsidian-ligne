@@ -14,6 +14,9 @@ export interface Ink {
   strokeOptions?: { variability?: 'constant' | 'variable', streamline?: number }
 }
 
+/** Lines that stay this many screen px wide at any zoom, as a wire pen's do. Excalidraw alone draws
+ *  them as they were when they were made. */
+export const pxOf = (e: any): number | undefined => e.customData?.ink?.px
 /** Width of a constant stroke, in strokeWidths. */
 export const WIRE = 2.8
 /** The pressure at which a pressure stroke is as wide as a constant one: an Excalidraw that does not
