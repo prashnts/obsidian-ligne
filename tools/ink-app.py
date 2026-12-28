@@ -53,6 +53,19 @@ with sync_playwright() as pw:
     s = run("const r = document.querySelector('.ink-card .ink-sw').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
     tap(s); check('a tap on a colour takes it', run(door + "return door.ink.prefs.slots.find(s => s.id === 'marker').color"), run("return document.querySelector('.ink-card .ink-sw').title"))
     run(door + "door.ink.show('')")
+    # the layer closed and never used: a real pen on Excalidraw's canvas opens it, its stroke is kept
+    run(door + "door.ink.pick('pen'); door.ink.leave(); localStorage.removeItem('ligne-ink-open'); await new Promise(r => setTimeout(r, 500))")
+    n = run(door + 'return door.home.api.getSceneElements().length')
+    pen = lambda k, x, y: cdp.send('Input.dispatchMouseEvent', {'type': k, 'x': x, 'y': y, 'button': 'left', 'buttons': 1, 'clickCount': 1, 'pointerType': 'pen'})
+    pen('mousePressed', 300, 700)
+    for i in range(1, 25): pen('mouseMoved', 300 + 6 * i, 700 + (i % 5)); time.sleep(.008)
+    pen('mouseReleased', 444, 700); time.sleep(.5)
+    check('a pen opens it', run(door + 'return door.ink.isOpen')); shot('pen')
+    check('its stroke is kept', run(door + 'const e = door.home.api.getSceneElements(); return [e.length, e.at(-1).type, Math.round(e.at(-1).width * door.ink.cam.z)]'), lambda v: v[0] == n + 1 and v[1] == 'freedraw' and abs(v[2] - 144) < 4)
+    # turned: written, saved, read again; the lines still keep their width
+    run(door + "const c = door.ink.cam; door.ink.look({ ...c, a: .4 }); await new Promise(r => setTimeout(r, 300))"); shot('turned')
+    check('saved with the drawing', run(door + "const l = app.workspace.getLeavesOfType('excalidraw')[0].view; await l.save(); await new Promise(r => setTimeout(r, 800)); await l.reload?.(true, l.file); await new Promise(r => setTimeout(r, 1500)); const e = l.excalidrawAPI.getSceneElements(); return e.filter(x => x.customData?.ink?.px).length"), lambda v: v >= 1)
+    run(door + "door.ink.straight(); await new Promise(r => setTimeout(r, 200))")
     # dark
     run(door + "door.home.api.updateScene({ appState: { theme: 'dark' } })"); time.sleep(.5); shot('dark'); run(door + "door.home.api.updateScene({ appState: { theme: 'light' } })")
     # a phone, upright and on its side

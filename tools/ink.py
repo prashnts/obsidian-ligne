@@ -2,43 +2,13 @@
 check and leaves pictures in the folder given.  Needs Playwright:
     python tools/ink.py OUT_DIR              the page as built in web/
     python tools/ink.py OUT_DIR --cdp 9341   an Obsidian from tools/headless.sh with a drawing open"""
-import functools, http.server, sys, threading, time
+import sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from inklib import JS, Checks, srv
 
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
-WEB = Path(__file__).parent.parent / 'web'
-
-class Quiet(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *a): pass
-
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=WEB))
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-
-JS = r"""
-window.T = {
-  c: () => document.querySelector('.ink-sheets canvas:last-child'),
-  ev(k, id, kind, x, y, o = {}) { const r = T.c().getBoundingClientRect(); T.c().dispatchEvent(new PointerEvent(k, { pointerId: id, pointerType: kind, clientX: x + r.left, clientY: y + r.top, bubbles: true, cancelable: true, isPrimary: true, button: k === 'pointermove' ? -1 : 0, buttons: 1, width: o.r ?? 1, height: o.r ?? 1, pressure: .24 })) },
-  sleep: ms => new Promise(r => setTimeout(r, ms)),
-  async line(kind, pts, o = {}) {
-    const id = o.id ?? (kind === 'pen' ? 1 : 2)
-    T.ev('pointerdown', id, kind, ...pts[0], o)
-    for (const p of pts.slice(1)) { await T.sleep(o.dt ?? 4); T.ev('pointermove', id, kind, ...p, o) }
-    if (o.hold) await T.sleep(o.hold)
-    T.ev(o.cancel ? 'pointercancel' : 'pointerup', id, kind, ...pts.at(-1), o)
-  },
-  path: (a, b, n = 30, f = () => 0) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n + f(i / n)]),
-  round: (x, y, r, n = 40) => Array.from({ length: n + 1 }, (_, i) => [x + r * Math.cos(i / n * 6.35), y + r * Math.sin(i / n * 6.35)]),
-  els: () => door.ink.scene.els.filter(e => !e.isDeleted), api: () => door.home.api,
-  kinds: () => T.els().map(e => e.type).join(' '), cam: () => ({ ...door.ink.cam }), sel: () => [...door.ink.sel].length,
-}
-"""
-ok = bad = 0
-def check(what, got, want=True):
-    global ok, bad
-    good = want(got) if callable(want) else got == want
-    ok, bad = ok + good, bad + (not good)
-    print('ok  ' if good else 'BAD ', what, '' if good and got is True else got, flush=True)
+check = Checks()
 
 with sync_playwright() as pw:
     app = '--cdp' in sys.argv
@@ -59,7 +29,7 @@ with sync_playwright() as pw:
     run = lambda js: page.evaluate(f'async () => {{ {js} }}')
     shot = lambda n: page.screenshot(path=OUT / f'{n}.png')
     run("T.api().updateScene({ elements: [], captureUpdate: 'NEVER' }); await T.sleep(200)")
-    page.click('.ligne-inkbtn'); time.sleep(.4)
+    if app or not run('return door.ink.isOpen'): page.click('.ligne-inkbtn'); time.sleep(.4)
     check('opens', run('return door.ink.isOpen')); shot('1-open')
     check('Excalidraw folded', run('return T.api().getAppState().width'), 1)
 
@@ -168,5 +138,5 @@ with sync_playwright() as pw:
         check('the page keeps the drawing, pictures too', run("const e = T.api().getSceneElements(); return [e.length, e.filter(e => e.type === 'image').every(e => T.api().getFiles()[e.fileId])]"), [n, True])
     if app: print('saved file:', run("await app.workspace.getLeavesOfType('excalidraw')[0].view.save?.(); await T.sleep(800); return (await app.vault.read(app.workspace.getLeavesOfType('excalidraw')[0].view.file)).length"))
     else: b.close()
-print(f'{ok} ok, {bad} bad')
-sys.exit(bool(bad))
+print(f'{check.ok} ok, {check.bad} bad')
+sys.exit(bool(check.bad))
