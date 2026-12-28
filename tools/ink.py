@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     errs = []
     page.on('pageerror', lambda e: errs.append(str(e))); page.on('console', lambda m: m.type == 'error' and errs.append(m.text))
     if app: page.evaluate("window.door = [...app.plugins.plugins.ligne.doors.values()][0]; window.ligne = 1; door.ink.close()")
-    else: page.goto(f'http://127.0.0.1:{srv.server_port}/')
+    else: page.goto(f'http://127.0.0.1:{srv.server_port}/?blank')
     page.wait_for_function('window.door && window.ligne'); time.sleep(.8)
     page.evaluate(JS)
     run = lambda js: page.evaluate(f'async () => {{ {js} }}')

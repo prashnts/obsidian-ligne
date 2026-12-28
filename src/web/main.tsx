@@ -9,6 +9,8 @@ import { load, save } from './store.ts'
 const q = new URLSearchParams(location.search)
 const sample = () => fetch('sample.json').then(r => r.ok ? r.json() : { elements: [] }).catch(() => ({ elements: [] }))
 const initial = q.has('blank') ? Promise.resolve({ elements: [] }) : q.has('sample') ? sample() : load().then(d => d ?? sample())
+// asked for once: a reload must not empty the page again
+if (q.has('blank') || q.has('sample')) history.replaceState(null, '', location.pathname)
 let timer = 0, keep: (() => void) | undefined
 const flush = () => { clearTimeout(timer); keep?.(); keep = undefined }
 addEventListener('pagehide', flush)
