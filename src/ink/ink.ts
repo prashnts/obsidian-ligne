@@ -5,11 +5,15 @@ import { dist, type XY } from '../core/geom.ts'
 import { bump, make, type Convert } from '../make.ts'
 import type { Api, ExportSvg } from '../tool.ts'
 import { Bar, button, h, type Deck } from './bar.ts'
-import { STAY, area, blank, boxOfAll, caught, copies, go, isInk, moveAll, pick, stroke, together, under, wipe, type Move } from './els.ts'
+import { STAY, area, blank, boxOfAll, newId, caught, copies, go, isInk, moveAll, pick, stroke, together, under, wipe, type Move } from './els.ts'
 import { Hand, type Out, type Press } from './hand.ts'
-import { Marks, all, boxOfEl, cornersOf, middle, pointsOf } from './marks.ts'
+import { lineUp } from './lineup.ts'
+import { Marks, all, boxOfEl, middle, turn } from './marks.ts'
 import { drawPaper, onGrid } from './paper.ts'
+import { canvasOf, current, edit, fileOf, type PhotoHost } from './photo.ts'
+import { cropOf, cropped, pulled, type Crop, type Edit } from './picture.ts'
 import { Raster, drawMarks, type Mark } from './raster.ts'
+import { HALF, along, degrees, edgeAt, onRuler, pull, type Ruler } from './ruler.ts'
 import { Scene } from './scene.ts'
 import { outline, traceLine, traceShape } from './stroke.ts'
 import { PALETTES, prefs, type Prefs, type Slot } from './tools.ts'
@@ -36,12 +40,13 @@ const GRIP = 18                                    // px around a handle
 
 /** What the pen is doing. */
 type Doing =
-  | { do: 'ink', slot: Slot, trace: Trace, ahead: XY[], rest: XY, timer?: any, shape?: Shape }
+  | { do: 'ink', slot: Slot, trace: Trace, ahead: XY[], rest: XY, edge: number, timer?: any, shape?: Shape }
   | { do: 'rub', slot: Slot, at: XY, by: Map<string, any[]>, from: Map<string, string>, els: Map<string, any> }
   | { do: 'lasso', pts: XY[] }
-  | { do: 'move', from: XY, how: 'move' | 'turn' | number, m: Move, ids: Set<string>, box: Box, pic: Pic, mark: Mark[], moved: boolean }
+  | { do: 'move', from: XY, how: 'move' | 'turn' | number, m: Move, ids: Set<string>, box: Box, pic: Pic, mark: Mark[], moved: boolean, others: Box[], lines: [XY, XY][] }
   | { do: 'shape', slot: Slot, a: XY, b: XY }
   | { do: 'text', at: XY }
+  | { do: 'crop', how: XY, was: XY }
   | { do: 'dropper', at: XY, color?: string }
 /** A picture of some marks: its corner in the scene, px per unit. */
 interface Pic { c: HTMLCanvasElement, x: number, y: number, s: number }
@@ -52,7 +57,6 @@ export class Ink implements Deck {
   readonly el = h('div', { cls: 'ink' })
   prefs: Prefs
   card = ''
-  ruler = false
   paper = '#ffffff'
   private sheet = h('canvas') as HTMLCanvasElement
   private front = h('canvas') as HTMLCanvasElement
@@ -60,6 +64,9 @@ export class Ink implements Deck {
   private strip = h('div', { cls: 'ink-strip' })
   private loupe = h('canvas', { cls: 'ink-loupe' }) as HTMLCanvasElement
   private note = h('div', { cls: 'ink-note' })
+  private rulerEl = h('div', { cls: 'ink-ruler' }, h('span'))
+  private rule?: Ruler
+  private ruling = false
   private bar: Bar
   private cam: Cam = { x: 0, y: 0, z: 1 }
   private before: Cam = this.cam
@@ -75,6 +82,8 @@ export class Ink implements Deck {
   private doing?: Doing
   private held: Held[] = []
   private sel = new Set<string>()
+  private crop?: { id: string, k: Crop, img: HTMLImageElement }
+  private panel: '' | 'levels' | 'cut' = ''         // of the picture that is selected
   private dropping?: (c: string) => void
   private area?: HTMLTextAreaElement
   private like: any
@@ -94,18 +103,19 @@ export class Ink implements Deck {
     this.scene = new Scene(home.api, () => this.sync(), () => this.hand?.drawing)
     this.hand = new Hand(this.out(), (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t) })
     this.bar = new Bar(this)
-    this.el.append(h('div', { cls: 'ink-sheets' }, this.sheet, this.front, this.live), this.strip, this.loupe, this.bar.el, this.bar.card, this.note)
+    this.el.append(h('div', { cls: 'ink-sheets' }, this.sheet, this.front, this.live), this.rulerEl, this.strip, this.loupe, this.bar.el, this.bar.card, this.note)
     this.listen()
   }
 
   get zoom() { return this.cam.z }
+  get ruler() { return !!this.rule }
   get isOpen() { return this.up }
 
   // --- open and close ---
 
   open() {
     if (this.up) return
-    this.up = true
+    this.up = true; this.panel = ''
     const s = this.home.api.getAppState()
     this.cam = { x: s.scrollX ?? 0, y: s.scrollY ?? 0, z: s.zoom?.value ?? 1 }
     this.like = this.home.convert([{ type: 'rectangle', x: 0, y: 0, width: 1, height: 1, roughness: 0 }])[0]
@@ -120,7 +130,7 @@ export class Ink implements Deck {
 
   close() {
     if (!this.up) return
-    this.endText(); this.hand.reset(); this.sel.clear(); this.card = ''
+    this.endText(); this.hand.reset(); if (this.crop) this.endCrop(); this.sel.clear(); this.card = ''
     this.scene.flush()
     this.up = false
     this.el.remove()
@@ -198,6 +208,7 @@ export class Ink implements Deck {
     this.cam = c
     this.want('sheet', 'front', 'live'); this.tell()
     if (this.area) this.placeText()
+    if (this.rule && !this.ruling) this.placeRuler()
   }
 
   private tick(t: number) {
@@ -226,11 +237,12 @@ export class Ink implements Deck {
   /** The scene changed: its marks to the tiles, now, so that what the live canvas showed can go. */
   private sync() {
     if (!this.up) return
-    const d = this.doing, els = d?.do === 'rub' ? this.rubbed(d) : this.scene.els, off = d?.do === 'move' && d.moved ? d.ids : undefined
+    const d = this.doing, els = d?.do === 'rub' ? this.rubbed(d) : this.scene.els, off = d?.do === 'move' && d.moved ? d.ids : this.crop ? new Set([this.crop.id]) : undefined
     const marks = this.marks.list(els)
     this.raster.set(off ? marks.filter(m => !off.has(m.id)) : marks)
     let gone = false
     for (const id of this.sel) if (!this.marks.el(id)) { this.sel.delete(id); gone = true }
+    if (this.crop && !this.marks.el(this.crop.id)) this.crop = undefined
     if (gone) this.ui()
     this.want('front')
   }
@@ -269,7 +281,8 @@ export class Ink implements Deck {
     else if (d?.do === 'rub') { const g = this.pen2d(); g.beginPath(); g.arc(...d.at, d.slot.width / 2, 0, 7); g.lineWidth = 1.2 / this.cam.z; g.strokeStyle = 'rgba(60,70,80,.7)'; g.fillStyle = 'rgba(255,255,255,.5)'; g.fill(); g.stroke() }
     else if (d?.do === 'lasso') this.drawLasso(d.pts)
     else if (d?.do === 'shape') this.drawShape(d.slot, d.a, d.b)
-    if (this.sel.size) this.drawSelection()
+    if (this.crop) this.drawCrop()
+    else if (this.sel.size) this.drawSelection()
     this.live.getContext('2d')!.globalAlpha = 1
   }
 
@@ -321,6 +334,7 @@ export class Ink implements Deck {
     const c = this.pen2d(), u = 1 / this.cam.z
     if (d?.do === 'move' && d.moved) this.drawPic(d.pic, d.m)
     this.pen2d()
+    if (d?.do === 'move') { c.globalAlpha = 1; c.lineWidth = u; c.strokeStyle = '#e0457b'; c.beginPath(); for (const [a, b] of d.lines) { c.moveTo(...a); c.lineTo(...b) } c.stroke() }
     c.lineWidth = 1.3 * u; c.strokeStyle = '#5a6edc'; c.globalAlpha = 1
     c.setLineDash([4 * u, 4 * u]); c.beginPath(); f.at.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); c.stroke(); c.setLineDash([])
     const top: XY = [(f.at[0][0] + f.at[1][0]) / 2, (f.at[0][1] + f.at[1][1]) / 2]
@@ -328,6 +342,21 @@ export class Ink implements Deck {
     c.fillStyle = '#fff'
     for (const p of [...f.at, f.knob]) { c.beginPath(); c.arc(...p, 5 * u, 0, 7); c.fill(); c.stroke() }
   }
+
+  /** The picture being cropped: all of it, faint, and what stays, with a handle on each side. */
+  private drawCrop() {
+    const { k: { c: at, a, full, keep }, img, id } = this.crop!, e = this.marks.el(id), c = this.pen2d(), u = 1 / this.cam.z, [fx, fy] = e?.scale ?? [1, 1]
+    const whole = () => { c.save(); c.translate((full[0] + full[2]) / 2, (full[1] + full[3]) / 2); c.scale(fx, fy); const w = full[2] - full[0], H = full[3] - full[1]; c.drawImage(img, -w / 2, -H / 2, w, H); c.restore() }
+    c.translate(...at); c.rotate(a)
+    c.globalAlpha = .25; whole(); c.globalAlpha = 1
+    c.save(); c.beginPath(); c.rect(keep[0], keep[1], keep[2] - keep[0], keep[3] - keep[1]); c.clip(); c.clearRect(keep[0], keep[1], keep[2] - keep[0], keep[3] - keep[1]); whole(); c.restore()
+    c.strokeStyle = '#5a6edc'; c.lineWidth = 1.5 * u; c.strokeRect(keep[0], keep[1], keep[2] - keep[0], keep[3] - keep[1])
+    c.fillStyle = '#fff'
+    for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) if (x || y) { const p = this.cropKnob([x, y]); c.beginPath(); c.arc(...p, 5 * u, 0, 7); c.fill(); c.stroke() }
+  }
+  private cropKnob([x, y]: XY): XY { const b = this.crop!.k.keep; return [(b[0] + b[2]) / 2 + x * (b[2] - b[0]) / 2, (b[1] + b[3]) / 2 + y * (b[3] - b[1]) / 2] }
+  /** A scene point in the frame of the picture being cropped. */
+  private inCrop(p: XY): XY { const { c, a } = this.crop!.k, [q] = turn([p], c, -a); return [q[0] - c[0], q[1] - c[1]] }
 
   private drawPic(p: Pic, m: Move) {
     const c = this.pen2d()
@@ -371,7 +400,7 @@ export class Ink implements Deck {
     if (e.pointerType !== 'touch' && this.hand.drawing) {
       const all = e.getCoalescedEvents?.() ?? []
       for (const x of all.length ? all : [e]) this.hand.move(this.asPress(x, e))
-      if (d?.do === 'ink') d.ahead = (e.getPredictedEvents?.() ?? []).slice(0, 2).map(x => toScene(this.cam, this.local(x)))
+      if (d?.do === 'ink') d.ahead = (e.getPredictedEvents?.() ?? []).slice(0, 2).map(x => toScene(this.cam, this.onEdge(d, this.local(x))))
       // drawn here, not in the next frame: the tip is as near the pen as it can be
       if (d) this.drawLive()
       return
@@ -406,14 +435,22 @@ export class Ink implements Deck {
       glide: v => { if (!v) { this.glideV = null; this.before = this.cam } else { this.glideV = v; this.glideT = performance.now() } this.want('front') },
       back: () => this.look(this.before),
       tap: (n, at) => { if (n === 1) this.tapped(at); else if (n === 2 && this.prefs.tapUndo) this.undo(); else if (n === 3 && this.prefs.tapUndo) this.redo() },
-      hold: at => this.takeUp(at), grab: at => this.onSelection(at) !== undefined,
+      hold: at => !this.crop && this.takeUp(at), grab: at => this.grab(at),
       drag: (a, b, done) => {
+        if (this.ruling) { this.rule = pull(this.rule!, a, b, Math.min(this.w, this.h) * .17); this.placeRuler(); if (done) this.ruling = false; return }
+        if (this.crop) { const d = this.doing; if (d?.do !== 'crop') this.beginCrop(a); this.pullCrop(b); if (done) this.doing = undefined; this.want('live'); return }
         if (this.doing?.do !== 'move') this.begin(toScene(this.cam, a), this.onSelection(a) ?? 'move')
         this.transform(toScene(this.cam, b))
         if (done) this.endMove()
         this.want('live')
       },
     }
+  }
+
+  /** Whether a finger that starts to move here moves something, not the view. */
+  private grab(at: XY) {
+    if (this.rule && onRuler(this.rule, at)) return this.ruling = true
+    return this.crop ? !!this.cropAt(at) : this.onSelection(at) !== undefined
   }
 
   // --- the pen ---
@@ -425,6 +462,8 @@ export class Ink implements Deck {
     if (this.card) { this.card = ''; this.bar.draw() }
     const at = toScene(this.cam, p.at), s = this.slot
     if (this.dropping) { this.doing = { do: 'dropper', at: p.at }; this.sample(p.at); return }
+    if (this.crop) { if (this.cropAt(p.at)) this.beginCrop(p.at); else this.endCrop(); this.drawLive(); return }
+    if (this.panel === 'cut' && this.cutAt(at)) return
     if (this.sel.size) {
       const how = this.onSelection(p.at)
       if (how !== undefined) { this.begin(at, how); return }
@@ -434,14 +473,22 @@ export class Ink implements Deck {
     else if (s.kind === 'rubber') { this.doing = { do: 'rub', slot: s, at, by: new Map(), from: new Map(), els: new Map() }; this.rub(at, at) }
     else if (s.kind === 'shape') { const a = this.prefs.snap ? onGrid(at, this.prefs.grid, this.cam.z) : at; this.doing = { do: 'shape', slot: s, a, b: a } }
     else if (s.kind === 'text') this.doing = { do: 'text', at }
-    else { this.doing = { do: 'ink', slot: s, trace: new Trace(at, p.t), ahead: [], rest: p.at }; this.rest(p.at) }
+    else {
+      const edge = this.rule && s.kind !== 'fill' ? edgeAt(this.rule, p.at) : 0
+      this.doing = { do: 'ink', slot: s, trace: new Trace(at, p.t), ahead: [], rest: p.at, edge }
+      if (edge) this.doing.trace = new Trace(toScene(this.cam, this.onEdge(this.doing, p.at)), p.t)
+      this.rest(p.at)
+    }
     this.drawLive()
   }
+
+  /** Where a stroke along the ruler goes for the pen at p (px); any other stroke: p. */
+  private onEdge(d: Extract<Doing, { do: 'ink' }>, p: XY): XY { return d.edge && this.rule ? along(this.rule, d.edge, p, d.slot.width * this.cam.z / 2) : p }
 
   /** The pen rests at the end of a stroke: it becomes the line or shape it was meant to be. */
   private rest(at: XY) {
     const d = this.doing
-    if (d?.do !== 'ink') return
+    if (d?.do !== 'ink' || d.edge) return
     clearTimeout(d.timer)
     d.rest = at
     d.timer = setTimeout(() => {
@@ -461,7 +508,7 @@ export class Ink implements Deck {
           if ((d.shape.kind === 'line' || d.shape.kind === 'path') && dist(p.at, d.rest) > 4) q[q.length - 1] = level(q.at(-2)!, at)
           return
         }
-        d.trace.add(at, p.t, this.cam.z)
+        d.trace.add(d.edge ? toScene(this.cam, this.onEdge(d, p.at)) : at, p.t, this.cam.z)
         if (dist(p.at, d.rest) > 3) this.rest(p.at)
         return
       case 'rub': this.rub(d.at, at); d.at = at; return
@@ -472,6 +519,7 @@ export class Ink implements Deck {
         return
       }
       case 'move': this.transform(at); return
+      case 'crop': this.pullCrop(p.at); return
       case 'dropper': d.at = p.at; this.sample(p.at)
     }
   }
@@ -552,10 +600,12 @@ export class Ink implements Deck {
 
   // --- selecting ---
 
-  private select(ids: Iterable<string>) { this.sel = new Set(ids); this.ui(); this.want('live') }
+  private select(ids: Iterable<string>) { this.sel = new Set(ids); this.panel = ''; this.ui(); this.want('live') }
   private chosen() { return this.scene.els.filter(e => this.sel.has(e.id)) }
 
   private tapped(at: XY) {
+    if (this.crop) { if (!this.cropAt(at)) this.endCrop(); return }
+    if (this.panel === 'cut' && this.cutAt(toScene(this.cam, at))) return
     if (this.card) { this.card = ''; this.bar.draw(); return }
     if (this.sel.size && this.onSelection(at) === undefined) this.select([])
   }
@@ -590,7 +640,10 @@ export class Ink implements Deck {
 
   private begin(from: XY, how: 'move' | 'turn' | number) {
     const ids = new Set(this.sel), marks = this.raster.marks.filter(m => ids.has(m.id)), box = boxOfAll(this.chosen())
-    this.doing = { do: 'move', from, how, m: STAY, ids, box, pic: this.picture(marks), mark: marks, moved: false }
+    // things line up with things, not with every stroke
+    const view = seen(this.cam, this.w, this.h), others = how !== 'move' || ids.size === 1 && isInk(this.chosen()[0]) ? []
+      : this.scene.els.filter(e => !e.isDeleted && !ids.has(e.id) && !isInk(e) && !e.containerId && meet(boxOfEl(e), view)).map(boxOfEl)
+    this.doing = { do: 'move', from, how, m: STAY, ids, box, pic: this.picture(marks), mark: marks, moved: false, others, lines: [] }
   }
 
   private transform(at: XY) {
@@ -607,6 +660,10 @@ export class Ink implements Deck {
     if (d.how === 'move') {
       let v: XY = [at[0] - d.from[0], at[1] - d.from[1]]
       if (this.prefs.snap) { const p: XY = [d.box[0] + v[0], d.box[1] + v[1]], q = onGrid(p, this.prefs.grid, this.cam.z); v = [v[0] + q[0] - p[0], v[1] + q[1] - p[1]] }
+      else {
+        const g = lineUp([d.box[0] + v[0], d.box[1] + v[1], d.box[2] + v[0], d.box[3] + v[1]], d.others, 5 / this.cam.z)
+        v = [v[0] + g.d[0], v[1] + g.d[1]]; d.lines = g.lines
+      }
       d.m = { ...STAY, d: v }
     } else if (d.how === 'turn') {
       const turn = Math.atan2(at[1] - c[1], at[0] - c[0]) - Math.atan2(d.from[1] - c[1], d.from[0] - c[0]), by = Math.PI / 12, to = Math.round(turn / by) * by
@@ -624,7 +681,10 @@ export class Ink implements Deck {
     if (d?.do !== 'move') return
     if (!d.moved) {
       // a tap on the selection picks what is under it
-      if (p) { const e = pick(this.scene.els, toScene(this.cam, p.at), 10 / this.cam.z); if (e && this.sel.size > 1) this.select(together(this.scene.els, [e.id])) }
+      const at = p && toScene(this.cam, p.at), e = at && pick(this.scene.els, at, 10 / this.cam.z)
+      // a tap on the one text that is selected edits it
+      if (e && this.sel.size > 1) this.select(together(this.scene.els, [e.id]))
+      else if (e?.type === 'text' && this.sel.has(e.id)) { this.select([]); this.openText(at!) }
       return
     }
     const to = moveAll(this.scene.els, d.ids, d.m)
@@ -642,6 +702,13 @@ export class Ink implements Deck {
     const ids = new Set(this.sel)
     this.scene.change(els => { const a = els.filter(e => ids.has(e.id)).map(e => ({ ...e, index: null })), b = els.filter(e => !ids.has(e.id)); return top ? [...b, ...a] : [...a, ...b] })
   }
+  private join(on: boolean) {
+    const id = newId()
+    this.restyle(e => ({ groupIds: on ? [...e.groupIds ?? [], id] : (e.groupIds ?? []).slice(0, -1) }))
+    this.ui()
+  }
+  /** Lines thicker or thinner. */
+  private weigh(k: number) { this.restyle(e => e.type === 'image' || e.type === 'text' ? {} : { strokeWidth: e.strokeWidth * k }) }
   /** Colour or weight of what is selected. */
   private restyle(f: (e: any) => any) {
     const to = new Map(this.chosen().map(e => [e.id, bump(e, f(e))]))
@@ -653,12 +720,16 @@ export class Ink implements Deck {
 
   private ui() {
     this.bar.draw()
-    const n = this.sel.size, tools = [button('copy', 'Duplicate', () => this.twice()), button('front', 'To the front', () => this.pile(true)), button('back', 'To the back', () => this.pile(false)),
-      button('bin', 'Delete', () => this.bin())]
-    const swatches = h('div', { cls: 'ink-sws' }, ...[...new Set(this.prefs.slots.map(s => s.color).filter(Boolean)), '#5a6edc', '#71c047', '#f45e58'].slice(0, 9)
-      .map(c => h('button', { cls: 'ink-sw', type: 'button', title: c, style: `background:${c}`, onclick: () => this.tint(c) })))
+    const els = this.chosen(), n = els.length, one = n === 1 && els[0].type === 'image' ? els[0] : undefined, row = (...k: any[]) => h('div', { cls: 'ink-row' }, ...k)
+    const grouped = n > 1 && els.every(e => e.groupIds?.length && e.groupIds.at(-1) === els[0].groupIds.at(-1)), lined = els.some(e => e.type !== 'image' && e.type !== 'text')
+    const colours = [...new Set([...this.prefs.slots.map(s => s.color).filter(Boolean), '#5a6edc', '#71c047', '#f45e58'])].slice(0, 9)
+    this.strip.replaceChildren(...(this.crop ? [row(button('check', 'Done', () => this.endCrop()), button('restore', 'The whole picture', () => { this.crop!.k = { ...this.crop!.k, keep: [...this.crop!.k.full] }; this.want('live') }))]
+      : !n ? [] : [
+        row(button('copy', 'Duplicate', () => this.twice()), button('front', 'To the front', () => this.pile(true)), button('back', 'To the back', () => this.pile(false)),
+          n > 1 && button(grouped ? 'ungroup' : 'group', grouped ? 'Ungroup' : 'Group', () => this.join(!grouped)),
+          lined && button('minus', 'Thinner', () => this.weigh(1 / 1.25)), lined && button('plus', 'Thicker', () => this.weigh(1.25)), button('bin', 'Delete', () => this.bin())),
+        ...(one ? this.photoTools(one) : [h('div', { cls: 'ink-sws' }, ...colours.map(c => h('button', { cls: 'ink-sw', type: 'button', title: c, style: `background:${c}`, onclick: () => this.tint(c) })))])]))
     this.strip.classList.toggle('on', n > 0)
-    this.strip.replaceChildren(...(n ? [h('div', { cls: 'ink-row' }, ...tools, h('span', { cls: 'ink-val' }, String(n))), swatches] : []))
     this.placeStrip()
   }
 
@@ -727,17 +798,86 @@ export class Ink implements Deck {
     for (const f of list ?? []) if (f.type.startsWith('image/')) await this.addPicture(f, [at[0] + 24 * k, at[1] + 24 * k++]).catch(() => this.say('That picture could not be read'))
   }
 
+  private get photo(): PhotoHost {
+    const files = () => (this.home.api as any).getFiles?.() ?? {}
+    return { has: id => !!files()[id], add: (d, m) => this.file(d, m), load: id => this.marks.pictures.load(id, files()[id]),
+      set: (id, o) => { this.scene.change(els => els.map(e => e.id === id ? bump(e, o) : e)); this.ui() } }
+  }
+  private busy = false
+  /** Changes a picture; a big one takes a moment. */
+  private async alter(o: Partial<Edit>) {
+    const e = this.chosen()[0]
+    if (this.busy || e?.type !== 'image') return
+    this.busy = true
+    try { await edit(e, o, this.photo, (this.home.api as any).getFiles?.()[e.fileId]?.mimeType) } catch { this.say('That picture could not be changed') } finally { this.busy = false }
+  }
+
+  private photoTools(e: any): Node[] {
+    const o = current(e, this.photo), show = (p: 'levels' | 'cut') => () => { this.panel = this.panel === p ? '' : p; this.ui() }
+    const slide = (name: string, value: number, done: (v: number) => void) => {
+      const r = h('input', { type: 'range', min: 0, max: 1, step: .01, value, title: name, 'aria-label': name }) as HTMLInputElement
+      r.onchange = () => done(+r.value)
+      return h('div', { cls: 'ink-row' }, h('span', { cls: 'ink-name' }, name), r)
+    }
+    const out: Node[] = [h('div', { cls: 'ink-row' }, button('crop', 'Crop', () => this.beginCropping(e)), button('flip', 'Mirror', () => this.restyle(x => ({ scale: [-(x.scale?.[0] ?? 1), x.scale?.[1] ?? 1] }))),
+      button('grey', 'Grey', () => this.alter({ grey: !o.grey }), o.grey), button('levels', 'Light and dark', show('levels'), this.panel === 'levels'),
+      button('cutout', 'Take the background out', () => { this.panel = this.panel === 'cut' ? '' : 'cut'; this.ui(); if (this.panel && !o.cut) this.alter({ cut: { reach: .2, at: [] } }) }, !!o.cut))]
+    if (this.panel === 'levels') out.push(slide('dark', o.black, v => this.alter({ black: Math.min(v, o.white - .05) })), slide('light', o.white, v => this.alter({ white: Math.max(v, o.black + .05) })))
+    if (this.panel === 'cut') out.push(slide('reach', o.cut?.reach ?? .2, v => this.alter({ cut: { reach: v, at: o.cut?.at ?? [] } })),
+      h('div', { cls: 'ink-row' }, h('span', { cls: 'ink-hint' }, 'touch what else should go'), button('restore', 'Put the background back', () => { this.panel = ''; this.alter({ cut: undefined }) })))
+    return out
+  }
+
+  /** A touch on the picture whose background goes: that part goes too. */
+  private cutAt(at: XY) {
+    const e = this.chosen()[0]
+    if (e?.type !== 'image') return false
+    const { c, a, full, keep } = cropOf(e), [q] = turn([at], c, -a), p: XY = [q[0] - c[0], q[1] - c[1]]
+    if (!has(keep, p)) return false
+    const o = current(e, this.photo), u = (p[0] - full[0]) / (full[2] - full[0]), v = (p[1] - full[1]) / (full[3] - full[1]), [fx, fy] = e.scale ?? [1, 1]
+    this.alter({ cut: { reach: o.cut?.reach ?? .2, at: [...o.cut?.at ?? [], [fx < 0 ? 1 - u : u, fy < 0 ? 1 - v : v]] } })
+    return true
+  }
+
+  private async beginCropping(e: any) {
+    const img = await this.photo.load(e.fileId)
+    this.crop = { id: e.id, k: cropOf(e), img }; this.panel = ''
+    this.sync(); this.ui(); this.want('live')
+  }
+  /** Which handle of the crop is at p (px), [0, 0] inside; none: undefined. */
+  private cropAt(p: XY): XY | undefined {
+    const q = this.inCrop(toScene(this.cam, p))
+    let best: XY | undefined, bd = GRIP / this.cam.z
+    for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) if (x || y) { const d = dist(this.cropKnob([x, y]), q); if (d < bd) { bd = d; best = [x, y] } }
+    return best ?? (has(this.crop!.k.keep, q) ? [0, 0] : undefined)
+  }
+  private beginCrop(p: XY) { const how = this.cropAt(p); if (how) this.doing = { do: 'crop', how, was: this.inCrop(toScene(this.cam, p)) } }
+  private pullCrop(p: XY) {
+    const d = this.doing
+    if (d?.do !== 'crop' || !this.crop) return
+    const q = this.inCrop(toScene(this.cam, p))
+    this.crop.k = pulled(this.crop.k, d.how, q, d.was, 12 / this.cam.z)
+    if (!d.how[0] && !d.how[1]) d.was = q
+  }
+  private endCrop() {
+    const k = this.crop, e = k && this.marks.el(k.id)
+    this.crop = this.doing = undefined
+    if (k && e) {
+      const o = cropped(e, k.k, [k.img.naturalWidth, k.img.naturalHeight])
+      if (Math.abs(o.width - e.width) + Math.abs(o.height - e.height) + Math.abs(o.x - e.x) + Math.abs(o.y - e.y) > 1e-6) this.scene.change(els => els.map(x => x.id === e.id ? bump(x, o) : x))
+      else this.sync()
+    }
+    this.ui(); this.want('front', 'live')
+  }
+
   /** A picture into the drawing, no more than 2400 px across, about half the screen wide. */
   private async addPicture(f: File, at: XY) {
     const url = URL.createObjectURL(f), img = new Image()
     img.src = url
     await img.decode()
-    const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), H = Math.round(img.naturalHeight * k)
-    const c = document.createElement('canvas')
-    c.width = w; c.height = H; c.getContext('2d')!.drawImage(img, 0, 0, w, H)
+    const c = canvasOf(img), [data, type] = fileOf(c, f.type)
     URL.revokeObjectURL(url)
-    const type = f.type === 'image/jpeg' || f.type === 'image/heic' ? 'image/jpeg' : 'image/png'
-    this.putPicture(c.toDataURL(type, .9), type, w, H, at)
+    this.putPicture(data, type, c.width, c.height, at)
   }
 
   private putPicture(dataURL: string, mimeType: string, w: number, H: number, at: XY) {
@@ -796,11 +936,24 @@ export class Ink implements Deck {
   }
   show(card: string) { this.card = card; this.bar.draw() }
   setPaper(c: string) { this.home.api.updateScene({ appState: { viewBackgroundColor: c }, captureUpdate: 'IMMEDIATELY' }); this.paper = c; this.want('sheet'); this.bar.draw() }
-  setRuler(on: boolean) { this.ruler = on; this.bar.draw(); this.want('live') }
+  setRuler(on: boolean) { this.rule = on ? { c: [this.w / 2, this.h / 2], a: 0, raw: 0 } : undefined; this.placeRuler(); this.bar.draw() }
+  private placeRuler() {
+    const r = this.rule, el = this.rulerEl
+    el.classList.toggle('on', !!r)
+    if (!r) return
+    const long = 2 * Math.hypot(this.w, this.h), step = this.prefs.grid.kind === 'none' ? 20 : this.prefs.grid.size
+    let px = step * this.cam.z
+    while (px < 7) px *= 5
+    while (px > 60) px /= 5
+    el.style.cssText = `width:${long}px;height:${2 * HALF}px;--step:${px}px;transform:translate(${r.c[0] - long / 2}px, ${r.c[1] - HALF}px) rotate(${r.a}rad)`
+    el.firstElementChild!.textContent = degrees(r) + '°'
+  }
   fit() {
     const b = all(this.raster.marks)
     if (!isEmpty(b)) { this.glideV = null; this.look(fit(b, this.w, this.h, 40)); this.bar.draw() }
   }
+  /** 100 %, around the middle of the screen. */
+  full() { const m: XY = [this.w / 2, this.h / 2]; this.glideV = null; this.look(moved(this.cam, m, m, 1 / this.cam.z)); this.bar.draw() }
   private save() { this.home.store.set(this.prefs) }
 
   private notes: any
@@ -808,6 +961,7 @@ export class Ink implements Deck {
 
   /** Excalidraw's own undo: one history, whoever made the change. */
   private async history(back: boolean) {
+    if (this.crop) { this.crop = undefined; this.sync(); this.ui(); return }
     await this.scene.settle()
     this.select([])
     const b = this.home.app.querySelector<HTMLButtonElement>(back ? '.undo-button-container button, [data-testid="button-undo"]' : '.redo-button-container button, [data-testid="button-redo"]')
@@ -830,7 +984,7 @@ export class Ink implements Deck {
     if (ctrl || e.altKey) return
     if (k === ' ') { this.space = true; return stop() }
     if ((k === 'delete' || k === 'backspace') && this.sel.size) { this.bin(); return stop() }
-    if (k === 'escape') { if (this.card) this.show(''); else if (this.sel.size) this.select([]); else return; return stop() }
+    if (k === 'escape') { if (this.card) this.show(''); else if (this.crop) this.endCrop(); else if (this.sel.size) this.select([]); else return; return stop() }
     if (k === '[' || k === ']') { const i = s.sizes.findIndex(w => w >= s.width), to = s.sizes[Math.max(0, Math.min(s.sizes.length - 1, i + (k === ']' ? 1 : -1)))]; if (to) this.tune(s.id, { width: to }); return stop() }
     if (slots[k]) { this.pick(slots[k]); return stop() }
   }

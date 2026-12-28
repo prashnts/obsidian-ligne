@@ -84,7 +84,10 @@ class Pictures {
     return { src: p.small!, w: cw, h: ch }
   }
 
-  forget(id: string) { this.of.delete(id) }
+  /** The picture once it is loaded. */
+  load(id: string, file: { dataURL: string } | undefined): Promise<HTMLImageElement> {
+    return new Promise(done => { const now = this.get(id, file, () => done(this.of.get(id)!.img)); if (now) done(now) })
+  }
 }
 
 /** Drawing steps read from an SVG that Excalidraw exported: groups, paths, text; what else is in it

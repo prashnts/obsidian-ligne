@@ -23,6 +23,7 @@ export interface Deck {
   setPaper(c: string): void
   setRuler(on: boolean): void
   fit(): void
+  full(): void
   leave(): void
 }
 
@@ -168,6 +169,6 @@ export class Bar {
       g.kind !== 'none' && h('div', { cls: 'ink-row' }, ...[10, 20, 40, 80].map(n => h('button', { cls: 'ink-size' + (g.size === n ? ' on' : ''), type: 'button', onclick: () => d.set({ grid: { ...g, size: n } }) }, String(n)))),
       this.toggle('snap to it', p.snap, v => d.set({ snap: v })), this.toggle('ruler', d.ruler, v => d.setRuler(v)),
       label('hand'), this.toggle('two-finger tap undoes', p.tapUndo, v => d.set({ tapUndo: v })), this.toggle('fingers draw', p.fingers, v => d.set({ fingers: v })),
-      label('view'), h('div', { cls: 'ink-row' }, button('fit', 'Everything', () => d.fit()), h('span', { cls: 'ink-val' }, Math.round(d.zoom * 100) + '%'))]
+      label('view'), h('div', { cls: 'ink-row' }, button('fit', 'Everything', () => d.fit()), h('button', { cls: 'ink-val', type: 'button', title: 'Full size', onclick: () => d.full() }, Math.round(d.zoom * 100) + '%'))]
   }
 }

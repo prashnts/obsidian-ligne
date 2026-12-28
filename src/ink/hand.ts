@@ -38,6 +38,7 @@ export interface Out {
 const START = 6                                    // px a finger moves before the view follows
 const WARY = 16                                    // the same just after the pen lifted
 const RECENT = 500                                 // ms after the pen in which a touch may be the palm
+const SOON = 220                                   // ms after the pen in which a tap is none: the palm rolling off
 const UNDO = 400                                   // ms: a pan this young when the pen lands was the palm
 const TOGETHER = 700                               // ms between two fingers of a pinch
 const PALM = 45                                    // px: contacts of this radius are no finger
@@ -86,9 +87,9 @@ export class Hand {
     }
     if ((p.r ?? 0) > PALM) { t.is = 'palm'; return }
     if (this.pen) { t.is = this.beside(t) ? 'palm' : 'guest'; return }
-    const n = this.touches.size
-    if (n === 1) this.taps = { n: 1, t: p.t, at: [p.at], ok: !t.wary }
-    else if (this.taps) { this.taps.n = n; this.taps.at.push(p.at); this.taps.ok &&= p.t - this.taps.t < 130 && !t.wary }
+    const n = this.touches.size, soon = p.t - this.last < SOON
+    if (n === 1) this.taps = { n: 1, t: p.t, at: [p.at], ok: !soon }
+    else if (this.taps) { this.taps.n = n; this.taps.at.push(p.at); this.taps.ok &&= p.t - this.taps.t < 130 && !soon }
     if (this.view && this.view.ids.length === 1) this.look([...this.view.ids, p.id], this.view.t)
     else if (n === 1 && !t.wary) this.waiting = this.after(HOLD, () => {
       if (t.is === 'wait' && !this.pen && this.touches.size === 1 && this.out.hold(t.at)) { t.is = 'drag'; this.taps = undefined }
