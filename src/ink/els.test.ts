@@ -81,3 +81,14 @@ test('an area closes itself', () => {
   const e = area({}, [[0, 0], [10, 0], [10, 10]], look, 1)
   assert.deepEqual(e.points.at(-1), [0, 0]); assert.equal(e.backgroundColor, look.color); assert.ok(!isInk(e)); assert.deepEqual(boxOfEl(e), [0, 0, 10, 10])
 })
+
+test('round things are picked where they are, not in the corners of their box; locked ones only when asked for', () => {
+  const o = { angle: 0, strokeWidth: 1, isDeleted: false, backgroundColor: 'transparent' }
+  const ring = { ...o, id: 'ring', type: 'ellipse', x: 0, y: 0, width: 100, height: 100 }, disc = { ...o, id: 'disc', type: 'ellipse', x: 85, y: 40, width: 100, height: 100, backgroundColor: '#fff' }
+  // on the ring, and in the disc's box but not in the disc
+  assert.equal(pick([ring, disc], [99.8, 45.6], 5)?.id, 'ring'); assert.equal(pick([ring, disc], [135, 90], 5)?.id, 'disc'); assert.equal(pick([ring], [8, 8], 5), undefined)
+  const wide = { ...o, id: 'wide', type: 'ellipse', x: 0, y: 0, width: 200, height: 40, angle: Math.PI / 2 }
+  assert.equal(pick([wide], [100, -78], 4)?.id, 'wide'); assert.equal(pick([wide], [3, 20], 4), undefined)
+  const shut = { ...disc, id: 'shut', locked: true }
+  assert.equal(pick([ring, shut], [135, 90], 5), undefined); assert.equal(pick([ring, shut], [135, 90], 5, true)?.id, 'shut')
+})

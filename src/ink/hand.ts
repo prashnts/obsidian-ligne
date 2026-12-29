@@ -4,6 +4,7 @@
 // - A stroke starts the moment the pen lands and only the pen ends it.
 // - A hand mostly lands just before the pen. Whatever it did to the view by then is taken back.
 // - A touch that was there when the pen landed stays a palm until it lifts, between strokes too.
+// - A finger that rests takes up what is under it, or begins a lasso: the finger draws it, or the pen does.
 // - Two touches while the pen is down move the view if they are the other hand's: both away from
 //   the side the palm rests on, landed together, and really moving.
 // Pure: times come with the events, timers are handed in; hand.test.ts plays touches to it.
@@ -30,6 +31,8 @@ export interface Out {
   tap(n: number, at: XY): void
   /** A finger rested on `at`; if this is true, drag() follows it from here on. */
   hold(at: XY): boolean
+  /** The finger that rested was the palm after all: what hold() took up is let go. */
+  forget(): void
   /** A finger starts to move from `at`: true if it moves something there (then drag()), not the view. */
   grab(at: XY): boolean
   drag(from: XY, to: XY, done: boolean): void
@@ -42,6 +45,7 @@ const SOON = 220                                   // ms after the pen in which 
 const UNDO = 400                                   // ms: a pan this young when the pen lands was the palm
 const TOGETHER = 700                               // ms between two fingers of a pinch
 const PALM = 45                                    // px: contacts of this radius are no finger
+const NEAR = 340                                   // px from the pen in which its hand lies
 const ZOOM = 10                                    // px two fingers spread before the zoom follows
 const TWIST = .13                                  // radians two fingers turn before the paper follows,
 const TWIST_ZOOMING = .22                          // and while they zoom: a pinch is never quite straight
@@ -172,7 +176,12 @@ export class Hand {
       }
       for (const t of this.touches.values()) {
         if (this.view?.ids.includes(t.id)) continue
-        if (t.is === 'drag') this.out.drag(t.at, t.at, true)
+        if (t.is === 'drag') {
+          // a finger of the other hand, or the hand that now writes? the pen's own lies beside it and has not moved
+          const own = dist(t.from, t.at) < START && dist(p.at, t.at) < NEAR && this.beside(t, p.at)
+          this.out.drag(t.at, t.at, true)
+          if (own) this.out.forget()
+        }
         // where the palm lies, seen from the pen: learned, so left hands work too
         const d = dist(p.at, t.at)
         if (d > 30 && p.t - t.t < RECENT) {
@@ -189,8 +198,8 @@ export class Hand {
   }
 
   /** Whether a touch lies where the palm would. */
-  private beside(t: Touch) {
-    const q = this.pen!.at, d = dist(q, t.at) || 1
+  private beside(t: Touch, q = this.pen!.at) {
+    const d = dist(q, t.at) || 1
     return ((t.at[0] - q[0]) * this.side[0] + (t.at[1] - q[1]) * this.side[1]) / d > SIDE
   }
 

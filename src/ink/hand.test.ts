@@ -12,7 +12,7 @@ function table(o: { fingers?: boolean, hold?: boolean, grab?: boolean } = {}) {
     camera: (a, b, k, turn) => { cam.x += b[0] - a[0]; cam.y += b[1] - a[1]; cam.k *= k; cam.a += turn; log.push('camera') },
     glide: v => { if (v) log.push(`glide ${v.map(Math.round)}`); else if (log.at(-1) !== 'still') { log.push('still'); Object.assign(before, cam) } },
     back: () => { Object.assign(cam, before); log.push('back') },
-    tap: n => log.push('tap ' + n), hold: () => { log.push('hold'); return !!o.hold }, grab: () => !!o.grab,
+    tap: n => log.push('tap ' + n), hold: () => { log.push('hold'); return !!o.hold }, forget: () => log.push('forget'), grab: () => !!o.grab,
     drag: (_a, _b, done) => log.push(done ? 'dropped' : 'drag'),
   }, (ms, f) => { const x = { at: now + ms, f }; timers.push(x); return () => { timers = timers.filter(y => y !== x) } })
   hand.fingers = !!o.fingers
@@ -129,6 +129,19 @@ test('a resting finger takes something up and drags it', () => {
   const h = table({ hold: true })
   h.down(1, [200, 300], 0); h.pass(450); h.move(1, [220, 300], 460); h.up(1, [220, 300], 500)
   assert.deepEqual(h.log, ['hold', 'drag', 'dropped'])
+})
+
+test('a finger that rests on the paper begins something; the pen may go on with it, unless the finger was its own palm', () => {
+  // the other hand, left of the pen: it stays taken up, and the pen starts
+  const h = table({ hold: true })
+  h.down(1, [100, 400], 0); h.pass(460); assert.deepEqual(h.log, ['hold'])
+  h.down(0, [400, 300], 700); assert.deepEqual(h.log, ['hold', 'dropped', 'start'])
+  // right below the pen, still: its palm
+  const p = table({ hold: true })
+  p.down(1, [450, 420], 0); p.pass(460); p.down(0, [330, 330], 700); assert.deepEqual(p.log, ['hold', 'dropped', 'forget', 'start'])
+  // there too, but it had moved the thing: it meant it
+  const q = table({ hold: true })
+  q.down(1, [450, 420], 0); q.pass(460); q.move(1, [480, 430], 500); q.down(0, [330, 330], 700); assert.ok(!q.log.includes('forget'))
 })
 
 test('a finger on something that is taken up moves that, not the view', () => {

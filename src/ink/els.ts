@@ -98,12 +98,23 @@ export function together(els: readonly any[], ids: Iterable<string>): Set<string
   return out
 }
 
-/** The topmost element at p, tol: how near a line must be. Outlines give way to what is on or in them. */
-export function pick(els: readonly any[], p: XY, tol: number): any {
+/** How far p is outside a round thing (inside: less than 0), about; other things: undefined. */
+function off(e: any, p: XY): number | undefined {
+  if (e.type !== 'ellipse' && e.customData?.ink?.lens?.as !== 'view') return
+  const a = Math.abs(e.width) / 2 || 1, b = Math.abs(e.height) / 2 || 1, c: XY = [e.x + e.width / 2, e.y + e.height / 2], [q] = turn([p], c, -(e.angle || 0)), x = q[0] - c[0], y = q[1] - c[1]
+  const k = Math.hypot(x / a, y / b)
+  return k ? Math.hypot(x, y) * (1 - 1 / k) : -Math.min(a, b)
+}
+/** A magnifier's line: it goes where its ends go. */
+const tied = (e: any) => e.customData?.ink?.lens?.as === 'lead'
+
+/** The topmost element at p, tol: how near a line must be. Outlines give way to what is on or in them.
+ *  locked: among those that are locked, else among the others. */
+export function pick(els: readonly any[], p: XY, tol: number, locked = false): any {
   let around: any
   for (let i = els.length - 1; i >= 0; i--) {
     const e = els[i]
-    if (e.isDeleted || e.locked) continue
+    if (e.isDeleted || !!e.locked !== locked || tied(e)) continue
     if (e.points) {
       const pts = pointsOf(e), w = isInk(e) ? widest(e) / 2 : e.strokeWidth / 2
       if (!has(grow(boxOf(pts), w + tol), p)) continue
@@ -111,9 +122,9 @@ export function pick(els: readonly any[], p: XY, tol: number): any {
       continue
     }
     if (!has(grow(boxOfEl(e), tol), p)) continue
-    const c = cornersOf(e), on = to(p, [...c, c[0]]) < tol
+    const c = cornersOf(e), o = off(e, p), on = o === undefined ? to(p, [...c, c[0]]) < tol : Math.abs(o) < tol
     if (e.type === 'frame' || e.type === 'magicframe') { if (on) around ??= e; continue }
-    if (!inside(p, c) && !on) continue
+    if (!on && (o === undefined ? !inside(p, c) : o > 0)) continue
     if (e.type === 'text' || e.type === 'image' || filled(e) || on) return e
     around ??= e
   }
@@ -121,10 +132,10 @@ export function pick(els: readonly any[], p: XY, tol: number): any {
 }
 
 /** What a lasso takes: strokes mostly inside it, other things whose middle and most corners are. */
-export function caught(els: readonly any[], lasso: readonly XY[]): string[] {
+export function caught(els: readonly any[], lasso: readonly XY[], locked = false): string[] {
   const box = boxOf(lasso)
   return els.filter(e => {
-    if (e.isDeleted || e.locked || !meet(boxOfEl(e), box)) return false
+    if (e.isDeleted || !!e.locked !== locked || tied(e) || !meet(boxOfEl(e), box)) return false
     const p = e.points ? pointsOf(e) : [...cornersOf(e), middle(boxOfEl(e))]
     const step = Math.max(1, Math.floor(p.length / 40)), some = p.filter((_, i) => i % step === 0)
     return some.filter(q => inside(q, lasso)).length >= some.length * .6

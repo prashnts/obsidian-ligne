@@ -91,7 +91,7 @@
 .ink-bar > i { flex: none; background: var(--line); }
 .ink-bar.left > i, .ink-bar.right > i { height: 1px; margin: 2px 4px; }
 .ink-bar.top > i, .ink-bar.bottom > i { width: 1px; margin: 4px 2px; }
-.ink.ink.ink .ink-bar.tight > button.ink-btn { height: 28px; }
+.ink.ink.ink .ink-bar.tight > button.ink-btn { flex: 0 1 28px; height: auto; min-height: 24px; }
 .ink-grip { display: grid; place-items: center; flex: none; color: var(--soft); opacity: .6; cursor: grab; touch-action: none; min-width: 16px; min-height: 16px; }
 .ink-bar.left .ink-grip svg, .ink-bar.right .ink-grip svg { transform: rotate(90deg); }
 .ink.ink.ink button { all: unset; box-sizing: border-box; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; font: inherit; color: inherit; }

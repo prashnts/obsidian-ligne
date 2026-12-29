@@ -7,6 +7,8 @@ import { COLOURED, PALETTES, PAPERS, SHAPES, fromSlider, toSlider, type Edge, ty
 /** What the bar can ask for. */
 export interface Deck {
   prefs: Prefs
+  /** The tool in hand: the lasso for once, or the one picked. */
+  tool: string
   zoom: number
   paper: string
   /** The open card: a tool's id, 'colour', 'paper', or none. */
@@ -42,7 +44,7 @@ export function h(tag: string, o: Record<string, any> = {}, ...kids: Kid[]): HTM
   return x
 }
 
-const ICON: Record<string, Icon> = { pen: 'pen', nib: 'nib', marker: 'marker', light: 'light', fill: 'fill', rubber: 'rubber', select: 'select', text: 'text' }
+const ICON: Record<string, Icon> = { pen: 'pen', nib: 'nib', marker: 'marker', light: 'light', fill: 'fill', rubber: 'rubber', select: 'select', lens: 'lens', text: 'text' }
 const GRID_ICON: Record<GridKind, Icon> = { none: 'none', squares: 'grid', dots: 'dots', graph: 'grid', lines: 'lines', iso: 'iso' }
 const num = (w: number) => w < 10 ? String(Math.round(w * 10) / 10).replace(/^0/, '') : String(Math.round(w))
 /** Tools that have a width, an opacity. */
@@ -120,7 +122,7 @@ export class Bar {
   }
 
   private slot(s: Slot) {
-    const d = this.deck, on = d.prefs.tool === s.id
+    const d = this.deck, on = d.tool === s.id
     const b = button(s.kind === 'shape' ? s.shape! : ICON[s.id], s.name, () => on ? d.show(d.card === s.id ? '' : s.id) : d.pick(s.id), on,
       WIDE.includes(s.kind) && h('span', { cls: 'ink-num' }, num(s.width)))
     b.dataset.id = s.id
@@ -168,7 +170,9 @@ export class Bar {
     if (['pen', 'nib', 'marker', 'fill'].includes(s.kind)) out.push(this.toggle('rest the pen: tidy shape', d.prefs.tidy, v => d.set({ tidy: v })),
       d.prefs.tidy && h('p', {}, 'Lift to keep it, draw on to go on with your own line. Undo brings that back too.'))
     if (s.kind === 'marker' || s.kind === 'fill') out.push(this.toggle('goes under the lines', d.prefs.sorted, v => d.set({ sorted: v })))
-    if (s.kind === 'select') out.push(h('p', {}, 'Circle things, or tap one. A finger held on something takes it up with any tool.'))
+    if (s.kind === 'select') out.push(h('p', {}, 'Circle things, or tap one; what is locked can be unlocked there. With any tool: a finger held on something takes it up, held on the paper it is the lasso.'))
+    if (s.kind === 'lens') out.push(label('light'), this.range(1 - s.alpha, Math.round(100 - s.alpha * 100) + '%', v => Math.round(v * 100) + '%', v => set({ alpha: Math.max(.08, Math.round(100 - v * 100) / 100) })),
+      h('p', {}, 'Circle a part of the drawing: it shows up larger beside it, to draw on. A finger moves it, a corner makes it bigger. Move its ring to look elsewhere.'))
     return out
   }
 

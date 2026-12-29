@@ -1,7 +1,7 @@
 // The tools on the bar and what they start with: the user's own wheel, weights and palettes from Concepts.
 import type { Grid } from './paper.ts'
 
-export type Kind = 'pen' | 'nib' | 'marker' | 'fill' | 'rubber' | 'select' | 'shape' | 'text'
+export type Kind = 'pen' | 'nib' | 'marker' | 'fill' | 'rubber' | 'select' | 'lens' | 'shape' | 'text'
 export const SHAPES = ['arrow', 'line', 'box', 'ellipse', 'diamond'] as const
 export type ShapeKind = typeof SHAPES[number]
 
@@ -34,6 +34,8 @@ export const SLOTS: Slot[] = [
   { id: 'fill', kind: 'fill', name: 'Fill', width: 1, alpha: .5, sizes: [] },
   { id: 'rubber', kind: 'rubber', name: 'Eraser', width: 9, alpha: 1, sizes: [3.6, 9, 40, 50] },
   { id: 'select', kind: 'select', name: 'Select', width: 0, alpha: 1, sizes: [] },
+  // alpha: how light the view is
+  { id: 'lens', kind: 'lens', name: 'Magnifier', width: 0, alpha: .5, sizes: [] },
   { id: 'shape', kind: 'shape', name: 'Shapes', width: 1, px: true, alpha: 1, sizes: [.5, 1, 1.5, 3], shape: 'arrow' },
   { id: 'text', kind: 'text', name: 'Text', width: 20, alpha: 1, sizes: [12, 16, 20, 28] },
 ]
