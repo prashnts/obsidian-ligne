@@ -57,6 +57,8 @@ export interface Prefs {
   last: string[]
   /** Fills and markers go under the lines, as in Concepts' own layers; else all stacks as it is drawn. */
   sorted: boolean
+  /** The pen rests at the end of a stroke: a straight line, a shape. */
+  tidy: boolean
   edge: Edge
   grid: Grid
   snap: boolean
@@ -70,7 +72,7 @@ export interface Prefs {
   /** Which defaults they were saved with. */
   v?: number
 }
-export const PREFS: Prefs = { slots: SLOTS, tool: 'pen', color: INK, near: [INK, '#bb3e45', '#6dc1b3', '#ffce2b'], last: [INK], sorted: true, edge: 'left', grid: { kind: 'squares', size: 20 }, snap: false, fingers: false,
+export const PREFS: Prefs = { slots: SLOTS, tool: 'pen', color: INK, near: [INK, '#bb3e45', '#6dc1b3', '#ffce2b'], last: [INK], sorted: true, tidy: true, edge: 'left', grid: { kind: 'squares', size: 20 }, snap: false, fingers: false,
   tapUndo: true, turn: true, mine: [], v: 4 }
 
 /** Saved preferences over the ones to start with: tools added since are there too. */

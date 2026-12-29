@@ -17,9 +17,10 @@ import { cropOf, cropped, pulled, type Crop, type Edit } from './picture.ts'
 import { Raster, drawMarks, fine, type Mark } from './raster.ts'
 import { HALF, along, degrees, edgeAt, onRuler, pull, type Ruler } from './ruler.ts'
 import { Scene } from './scene.ts'
+import { dense, level, shaped, type Shape } from './shape.ts'
 import { outline, pxOf, traceLine, traceShape } from './stroke.ts'
 import { COLOURED, PALETTES, drew, prefs, type Drawn, type Prefs, type Slot } from './tools.ts'
-import { Trace, dense, level, nib, nibPressures, rounded, shaped, type Shape } from './trace.ts'
+import { Trace, nib, nibPressures, rounded } from './trace.ts'
 import { boxOf, fit, grow, has, isEmpty, meet, moved, seen, spin, spinBox, toScene, toScreen, upright, type Box, type Cam } from './view.ts'
 
 export interface Home {
@@ -37,7 +38,8 @@ export interface Home {
 
 const EXCALIDRAW: [number, number] = [.1, 30]      // its zoom range
 const FONTS: Record<number, string> = { 1: 'Virgil', 2: 'Helvetica', 3: 'Cascadia', 5: 'Excalifont', 6: 'Nunito', 7: 'Lilita One', 8: 'Comic Shanns', 9: 'Liberation Sans' }
-const HELD = 480                                   // ms the pen rests at the end of a stroke to straighten it
+const HELD = 560                                   // ms the pen rests at the end of a stroke before a tidy shape is offered
+const ON = 9                                       // px it goes on from there: its own line again
 const GRIP = 18                                    // px around a handle
 
 /** What the pen is doing. */
@@ -324,11 +326,15 @@ export class Ink implements Deck {
     for (const x of this.held) if (x.above) x.draw()
     if (d?.do === 'ink' && d.above) {
       const pts = d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead)
-      this.drawInk(d.slot, pts, d.trace)
+      this.drawInk(d.slot, pts, d.shape ? undefined : d.trace)
       this.paintOver(d.above, this.over(d.slot, boxOf(pts)).over)
     }
     for (const x of this.held) if (!x.above) x.draw()
-    if (d?.do === 'ink' && !d.above) this.drawInk(d.slot, d.shape ? this.shapeLine(d.shape) : d.trace.line(d.ahead), d.trace)
+    if (d?.do === 'ink' && !d.above) {
+      // what is offered, over what was drawn
+      if (d.shape) { this.drawInk(d.slot, d.trace.line(), d.trace, .22); this.drawInk(d.slot, this.shapeLine(d.shape)) }
+      else this.drawInk(d.slot, d.trace.line(d.ahead), d.trace)
+    }
     else if (d?.do === 'rub') { const g = this.pen2d(); g.beginPath(); g.arc(...d.at, this.wide(d.slot) / 2, 0, 7); g.lineWidth = 1.2 / this.cam.z; g.strokeStyle = 'rgba(60,70,80,.7)'; g.fillStyle = 'rgba(255,255,255,.5)'; g.fill(); g.stroke() }
     else if (d?.do === 'lasso') this.drawLasso(d.pts)
     else if (d?.do === 'shape') this.drawShape(d.slot, d.a, d.b)
@@ -337,18 +343,17 @@ export class Ink implements Deck {
     this.live.getContext('2d')!.globalAlpha = 1
   }
 
-  /** With the points as they will be kept and drawn. */
-  private drawInk(s: Drawn, raw: XY[], tr?: Trace) {
+  /** With the points as they will be kept and drawn; without its trace: a shape, one width all along. */
+  private drawInk(s: Drawn, raw: XY[], tr?: Trace, faint = 1) {
     const c = this.pen2d(), pts = rounded(raw, this.cam.z), org = pts[0]
     c.translate(...org)
-    c.globalAlpha = s.alpha; c.fillStyle = c.strokeStyle = s.color; c.beginPath()
+    c.globalAlpha = s.alpha * faint; c.fillStyle = c.strokeStyle = s.color; c.beginPath()
     if (s.kind === 'nib') {
-      const fat = this.fat(pts.length, tr)
+      const fat = tr?.widths(pts.length) ?? pts.map(() => .6)
       traceShape(c, outline({ points: pts, pressures: nibPressures(fat), strokeWidth: nib(s.width) }), ...org); c.fill()
     } else if (s.kind === 'fill') { for (const p of pts) c.lineTo(p[0] - org[0], p[1] - org[1]); c.fill('evenodd') }
     else { c.lineWidth = this.wide(s); traceLine(c, pts.length === 1 ? [pts[0], [pts[0][0] + .01, pts[0][1]]] : pts, ...org, fine(this.cam.z * this.dpr)); c.stroke() }
   }
-  private fat(n: number, tr?: Trace) { return tr && (this.doing as any)?.shape === undefined ? tr.widths(n) : Array.from({ length: n }, () => .6) }
 
   private drawLasso(pts: XY[]) {
     const c = this.pen2d(), u = 1 / this.cam.z
@@ -560,10 +565,10 @@ export class Ink implements Deck {
   /** Where a stroke along the ruler goes for the pen at p (px); any other stroke: p. */
   private onEdge(d: Extract<Doing, { do: 'ink' }>, p: XY): XY { return d.edge && this.rule ? along(this.rule, d.edge, p, d.slot.width * this.cam.z / 2) : p }
 
-  /** The pen rests at the end of a stroke: it becomes the line or shape it was meant to be. */
+  /** The pen rests at the end of a stroke: the line or shape it may be meant to be is offered. */
   private rest(at: XY) {
     const d = this.doing
-    if (d?.do !== 'ink' || d.edge) return
+    if (d?.do !== 'ink' || d.edge || !this.prefs.tidy) return
     clearTimeout(d.timer)
     d.rest = at
     d.timer = setTimeout(() => {
@@ -577,14 +582,9 @@ export class Ink implements Deck {
     const d = this.doing, at = toScene(this.cam, p.at)
     switch (d?.do) {
       case 'ink':
-        if (d.shape) {
-          // its end still follows the pen
-          const q = d.shape.pts
-          if ((d.shape.kind === 'line' || d.shape.kind === 'path') && dist(p.at, d.rest) > 4) q[q.length - 1] = level(q.at(-2)!, at)
-          return
-        }
+        // the stroke goes on under what is offered; the pen really moves on: it was only a thought
         d.trace.add(d.edge ? toScene(this.cam, this.onEdge(d, p.at)) : at, p.t, this.cam.z)
-        if (dist(p.at, d.rest) > 3) this.rest(p.at)
+        if (dist(p.at, d.rest) > (d.shape ? ON : 3)) { d.shape = undefined; this.rest(p.at) }
         return
       case 'rub': this.rub(d.at, at); d.at = at; return
       case 'lasso': if (dist(at, d.pts.at(-1)!) * this.cam.z > 2) d.pts.push(at); return
@@ -625,19 +625,27 @@ export class Ink implements Deck {
   private shapeLine(s: Shape) { return dense(s.pts, 1.5 / this.cam.z) }
 
   private keepInk(d: Extract<Doing, { do: 'ink' }>) {
-    const s = d.slot, pts = d.shape ? this.shapeLine(d.shape) : d.trace.line(), z = this.cam.z, o = { color: s.color, width: this.wide(s), alpha: s.alpha, px: s.px ? s.width : undefined, low: s.kind === 'marker' }
-    if (s.kind === 'fill' && pts.length < 3) return
-    const fat = d.shape ? pts.map(() => .6) : d.trace.widths(pts.length)
-    const e = s.kind === 'fill' ? area(this.like, pts, o, z) : stroke(this.like, pts, o, z, s.kind === 'nib' ? fat : undefined)
+    const s = d.slot, z = this.cam.z, o = { color: s.color, width: this.wide(s), alpha: s.alpha, px: s.px ? s.width : undefined, low: s.kind === 'marker' }
+    const made = (pts: XY[], fat?: number[]) => s.kind === 'fill' ? area(this.like, pts, o, z) : stroke(this.like, pts, o, z, s.kind === 'nib' ? fat ?? pts.map(() => .6) : undefined)
+    const own = d.trace.line(), pts = d.shape ? this.shapeLine(d.shape) : own
+    if (s.kind === 'fill' && own.length < 3) return
+    let e = made(own, d.trace.widths(own.length))
     const { at, over } = d.above ? this.over(s, boxOfEl(e)) : { at: undefined, over: [] }
     this.insert([e], at)
+    if (d.shape) {
+      // a step of its own: undone, the stroke is there as it was drawn
+      const { x, y, width, height, points, pressures } = e = { ...made(pts), id: e.id }, to = { x, y, width, height, points, ...(pressures ? { pressures } : {}) }
+      this.scene.change(els => els.map(k => k.id === e.id ? bump(k, to) : k))
+      if (!this.hinted) { this.hinted = true; this.say('Undo brings your own line back') }
+    }
     const draw = () => {
-      const was = this.doing; (this as any).doing = d.shape ? d : undefined; this.drawInk(s, pts, d.trace); this.doing = was
+      this.drawInk(s, pts, d.shape ? undefined : d.trace)
       if (d.above) this.paintOver(d.above, over)
     }
     this.hold({ box: grow(boxOfEl(e), this.wide(s) / 2), ids: [e.id], draw, above: d.above })
     this.drew(s.color)
   }
+  private hinted = false
 
   /** New elements, at a place in the pile (on top). */
   private insert(add: any[], at?: number) {

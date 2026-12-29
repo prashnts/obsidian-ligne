@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { dist, type XY } from '../core/geom.ts'
 import { cut, inside, length, to, within } from './cut.ts'
 import { SPAN, widthAt } from './stroke.ts'
-import { Trace, corners, level, nib, nibPressures, rounded, shaped } from './trace.ts'
+import { Trace, nib, nibPressures, rounded } from './trace.ts'
 
 const near = (a: number, b: number, tol: number, msg = '') => assert.ok(Math.abs(a - b) <= tol, `${msg} ${a} ≠ ${b}`)
 /** A pen going along f for ms, its samples 240 a second in thirds of a px. */
@@ -47,41 +47,6 @@ test('a nib thins when it goes faster, within what Excalidraw can draw', () => {
 test('numbers in the file are short, but fine enough for the zoom', () => {
   assert.deepEqual(rounded([[1.23456789, 2]], .3), [[1.23, 2]])
   assert.deepEqual(rounded([[1.23456789, 2]], 20), [[1.235, 2]])
-})
-
-const wobble = (p: XY, i: number, by = 1.5): XY => [p[0] + Math.sin(i * 1.7) * by, p[1] + Math.cos(i * 2.3) * by]
-const along = (path: XY[], n = 40) => path.slice(1).flatMap((b, i) => Array.from({ length: n }, (_, k): XY =>
-  [path[i][0] + (b[0] - path[i][0]) * k / n, path[i][1] + (b[1] - path[i][1]) * k / n])).concat([path.at(-1)!]).map((p, i) => wobble(p, i))
-
-test('held: a line, level when nearly level', () => {
-  const s = shaped(along([[0, 0], [200, 6]]), 1)!
-  assert.equal(s.kind, 'line'); near(s.pts[1][1], s.pts[0][1], 1e-6)
-  const t = shaped(along([[0, 0], [200, 60]]), 1)!
-  near(t.pts[1][1], 60, 3)
-})
-
-test('held: boxes, triangles, circles, legs; handwriting stays', () => {
-  const box = shaped(along([[0, 0], [160, 5], [158, 90], [-4, 88], [2, 3]]), 1)!
-  assert.equal(box.kind, 'polygon'); assert.equal(box.pts.length, 5)
-  box.pts.slice(1).forEach((b, i) => near(Math.min(Math.abs(b[0] - box.pts[i][0]), Math.abs(b[1] - box.pts[i][1])), 0, 1e-6, 'level'))
-  const tri = shaped(along([[0, 0], [100, 80], [-60, 90], [1, 2]]), 1)!
-  assert.equal(tri.kind, 'polygon'); assert.equal(tri.pts.length, 4)
-  const ring = shaped(Array.from({ length: 90 }, (_, i) => wobble([Math.cos(i / 14) * 60, Math.sin(i / 14) * 57], i)), 1)!
-  assert.equal(ring.kind, 'ellipse')
-  const w = Math.max(...ring.pts.map(p => p[0])) - Math.min(...ring.pts.map(p => p[0])), h = Math.max(...ring.pts.map(p => p[1])) - Math.min(...ring.pts.map(p => p[1]))
-  near(w, h, .5, 'round')
-  const oval = shaped(Array.from({ length: 90 }, (_, i) => wobble([Math.cos(i / 14) * 90, Math.sin(i / 14) * 40], i)), 1)!
-  assert.equal(oval.kind, 'ellipse')
-  const legs = shaped(along([[0, 0], [100, 4], [103, 80], [200, 82]]), 1)!
-  assert.equal(legs.kind, 'path'); assert.equal(legs.pts.length, 4); near(legs.pts[0][1], legs.pts[1][1], 1e-6)
-  const loops = Array.from({ length: 200 }, (_, i): XY => [i * .6 + Math.sin(i / 5) * 12, Math.cos(i / 5) * 12])
-  assert.equal(shaped(loops, 1), undefined)
-  assert.equal(shaped([[0, 0], [1, 1], [2, 0]], 1), undefined)
-})
-
-test('corners and level', () => {
-  assert.deepEqual(corners([[0, 0], [5, .1], [10, 0], [10, 10]], 1), [[0, 0], [10, 0], [10, 10]])
-  const p = level([0, 0], [100, 2]); near(p[1], 0, 1e-9); assert.deepEqual(level([0, 0], [100, 30]), [100, 30])
 })
 
 test('the eraser leaves what it did not touch', () => {

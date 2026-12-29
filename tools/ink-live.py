@@ -51,8 +51,8 @@ with sync_playwright() as pw:
     v = run("""const e = T.els().find(e => e.type === 'line' && e.points.length > 50), s = await door.home.svg({ elements: [e], appState: { exportBackground: false, viewBackgroundColor: '#fff', exportWithDarkMode: false }, files: {}, exportPadding: 0, skipInliningFonts: true })
            const p = [...s.querySelectorAll('path')].filter(p => p.getAttribute('fill') !== 'none'), m = door.ink.marks.mark(e.id); return [p.length, p[0].getAttribute('fill-rule'), m.ink.odd, p[0].getAttribute('fill') === m.ink.color]""")
     check('an area is as in Excalidraw', v, [1, 'evenodd', True, True])
-    # zooming while the marker is down
-    run("""door.ink.set({ sorted: true }); door.ink.pick('marker'); T.ev('pointerdown', 1, 'pen', 200, 500); for (const p of T.path([200, 500], [400, 250])) { await T.sleep(3); T.ev('pointermove', 1, 'pen', ...p) }
+    # zooming while the marker is down (no shape offered meanwhile, the pen rests here)
+    run("""door.ink.set({ sorted: true, tidy: false }); door.ink.pick('marker'); T.ev('pointerdown', 1, 'pen', 200, 500); for (const p of T.path([200, 500], [400, 250])) { await T.sleep(3); T.ev('pointermove', 1, 'pen', ...p) }
            door.ink.look({ x: 0, y: 0, z: 1.2, a: .1 }); await T.sleep(300)"""); a = see()
     run("T.ev('pointerup', 1, 'pen', 400, 250); await T.sleep(300)"); z = see(); d = np.abs(a - z).max(2); d[:, :110] = 0; d[:80] = 0; check('zoomed meanwhile', [int(d.max()), patch(d), int((d > 2).sum())], lambda v: v[1] <= 2 and v[2] < 400)
     check('no errors', errors, [])

@@ -165,6 +165,8 @@ export class Bar {
     if (CLEAR.includes(s.kind)) out.push(label('opacity'), this.range(s.alpha, Math.round(s.alpha * 100) + '%', v => Math.round(v * 100) + '%',
       v => set({ alpha: Math.max(.05, Math.round(v * 100) / 100) })))
     if (s.kind === 'rubber') out.push(this.toggle('whole strokes', !!s.whole, v => set({ whole: v })))
+    if (['pen', 'nib', 'marker', 'fill'].includes(s.kind)) out.push(this.toggle('rest the pen: tidy shape', d.prefs.tidy, v => d.set({ tidy: v })),
+      d.prefs.tidy && h('p', {}, 'Lift to keep it, draw on to go on with your own line. Undo brings that back too.'))
     if (s.kind === 'marker' || s.kind === 'fill') out.push(this.toggle('goes under the lines', d.prefs.sorted, v => d.set({ sorted: v })))
     if (s.kind === 'select') out.push(h('p', {}, 'Circle things, or tap one. A finger held on something takes it up with any tool.'))
     return out
